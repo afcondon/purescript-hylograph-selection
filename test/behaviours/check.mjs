@@ -48,6 +48,9 @@ try {
   expect('coordinated highlight drawn 5x: who is asked', await run('highlightAfterRerenders', 5), ['second asked about second-item', 'second-item asked about second-item']);
   expect('a slider drawn 5x, dragged to 70, set to 25 by a redraw, dragged to 40', await run('slider', 5), { heard: ['70', '40'], afterDrag: '70', afterRender: '25' });
   expect('kept elements are the same DOM elements', await run('elementsAreKept'), true);
+  expect('redrawn with fewer children: the children', await run('fewerChildren'), [['a', 'b', 'c'], ['a'], ['a', 'b'], []]);
+  expect('redrawn with fewer children beside a fold: outer, then inner', await run('fewerChildrenBesideAFold'),
+    [['item-x', 'item-y', 'inner', 'after'], ['item-x', 'item-y', 'inner'], ['a']]);
   if (errors.length) { console.log(`FAIL the page threw: ${errors.join(' | ')}`); failed++; }
 } finally {
   await browser.close();

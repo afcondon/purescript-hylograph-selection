@@ -133,4 +133,35 @@ window.scenarios = {
     render(tree('third'));
     return before[0] === document.getElementById('button') && before[1] === document.getElementById('item');
   },
+
+  // A redraw with fewer children than the last: what is left in the parent?
+  // The ids of the outer element's children after each render.
+  fewerChildren() {
+    fresh();
+    const ids = () => Array.from(document.getElementById('outer').children).map((child) => child.id);
+    const seen = [];
+    render(div('outer', [div('a'), div('b'), div('c')]));
+    seen.push(ids());
+    render(div('outer', [div('a')]));
+    seen.push(ids());
+    render(div('outer', [div('a'), div('b')]));
+    seen.push(ids());
+    render(div('outer', []));
+    seen.push(ids());
+    return seen;
+  },
+
+  // The same one level down, and beside a fold: a static child that is
+  // dropped goes, and the fold's elements stay.
+  fewerChildrenBesideAFold() {
+    fresh();
+    const items = (keys) => HATS.forEach('items')(Div)(keys)((key) => key)((key) => div(`item-${key}`));
+    const ids = () => Array.from(document.getElementById('outer').children).map((child) => child.id);
+    const seen = [];
+    render(div('outer', [items(['x', 'y']), div('inner', [div('a'), div('b')]), div('after')]));
+    seen.push(ids());
+    render(div('outer', [items(['x', 'y']), div('inner', [div('a')])]));
+    seen.push(ids(), Array.from(document.getElementById('inner').children).map((child) => child.id));
+    return seen;
+  },
 };

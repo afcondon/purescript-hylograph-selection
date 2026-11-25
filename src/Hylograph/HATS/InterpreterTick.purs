@@ -28,7 +28,7 @@ import Data.Time.Duration (Milliseconds(..))
 import Data.Foldable (traverse_)
 import Data.Traversable (traverse)
 import Data.TraversableWithIndex (traverseWithIndex)
-import Effect (Effect)
+import Effect (Effect, foreachE)
 
 import Hylograph.HATS (Tree(..), SomeFold, runSomeFold, Enumeration(..), Assembly(..), TraversalOrder(..), Attr(..), ThunkedBehavior(..), GUPSpec, PhaseSpec)
 import Hylograph.HATS.Transitions (HATSTransitions(..), ElementTransitions, AttrTransition, toTickEasing)
@@ -117,9 +117,16 @@ rerenderTree doc parent tree = do
 
   -- Process children tracking cumulative DOM position (not logical index)
   -- Returns { result, elementsCreated } to track how many DOM elements were made
+  --
+  -- The children are matched to the elements already there by position, so
+  -- a tree with fewer children than the last leaves elements past the end:
+  -- whatever follows the positions this tree occupies is no longer drawn,
+  -- and goes. (A fold's exiting elements that wait for their transition are
+  -- counted among those positions, so they stay until it ends.)
   processChildren :: Element -> Array Tree -> Effect InterpResult
   processChildren p children = do
-    { result } <- Array.foldM processChild { result: emptyResult, domIdx: 0 } children
+    { result, domIdx } <- Array.foldM processChild { result: emptyResult, domIdx: 0 } children
+    removeChildrenFrom p domIdx
     pure result
     where
     processChild :: { result :: InterpResult, domIdx :: Int } -> Tree -> Effect { result :: InterpResult, domIdx :: Int }
@@ -611,9 +618,15 @@ appendTo p child = do
 
 -- | Remove all children from an element (for UPDATE reconciliation)
 clearChildren :: Element -> Effect Unit
-clearChildren el = do
+clearChildren el = removeChildrenFrom el 0
+
+-- | Remove an element's children from this position on. `foreachE`, not
+-- | `traverse_`: an `Effect` traversal of an array nests a bind per
+-- | element, which overflows the stack in the tens of thousands.
+removeChildrenFrom :: Element -> Int -> Effect Unit
+removeChildrenFrom el from = do
   children <- getChildElements el
-  traverse_ removeElement children
+  foreachE (Array.drop from children) removeElement
 
 foreign import selectElement :: String -> Document -> Effect Element
 foreign import setAttribute :: Element -> String -> String -> Effect Unit
