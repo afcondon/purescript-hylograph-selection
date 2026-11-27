@@ -42,6 +42,7 @@ data ElementType
   | Line
   | Polygon
   | Text
+  | TSpan        -- SVG <tspan>: a run of words inside a <text>, set where the run before it ends
   | Group
   | SVG
   | Defs
@@ -97,6 +98,7 @@ elementContext Path = SVGContext
 elementContext Line = SVGContext
 elementContext Polygon = SVGContext
 elementContext Text = SVGContext
+elementContext TSpan = SVGContext
 elementContext Group = SVGContext
 elementContext SVG = SVGContext
 elementContext Defs = SVGContext

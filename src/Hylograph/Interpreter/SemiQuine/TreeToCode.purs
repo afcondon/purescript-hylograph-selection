@@ -152,6 +152,7 @@ showElemType = case _ of
   Line -> "Line"
   Polygon -> "Polygon"
   Text -> "Text"
+  TSpan -> "TSpan"
   Div -> "Div"
   Span -> "Span"
   Table -> "Table"

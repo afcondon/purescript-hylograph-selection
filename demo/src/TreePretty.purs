@@ -70,6 +70,7 @@ showElemType = case _ of
   Path -> "Path"
   Line -> "Line"
   Text -> "Text"
+  TSpan -> "TSpan"
   Polygon -> "Polygon"
   Defs -> "Defs"
   LinearGradient -> "LinearGradient"

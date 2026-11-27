@@ -640,6 +640,7 @@ elementTypeToTagName = case _ of
   Line -> "line"
   Polygon -> "polygon"
   Text -> "text"
+  TSpan -> "tspan"
   Group -> "g"
   SVG -> "svg"
   Defs -> "defs"

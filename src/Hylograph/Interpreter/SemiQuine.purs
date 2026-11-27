@@ -123,6 +123,7 @@ elementType = case _ of
   "rect" -> "Rect"
   "line" -> "Line"
   "text" -> "Text"
+  "tspan" -> "TSpan"
   "path" -> "Path"
   t -> t
 

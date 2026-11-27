@@ -578,6 +578,7 @@ showElementType = case _ of
   Line -> "Line"
   Polygon -> "Polygon"
   Text -> "Text"
+  TSpan -> "TSpan"
   Group -> "G"
   SVG -> "SVG"
   Defs -> "Defs"
