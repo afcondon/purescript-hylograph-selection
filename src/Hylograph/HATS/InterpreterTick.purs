@@ -279,7 +279,7 @@ rerenderTree doc parent tree = do
       pure
         { result:
           { selections
-          , entering: [Array.catMaybes (map _.transitions enterResults)]
+          , entering: [Array.catMaybes (map _.transitions enterResults)] <> Array.concatMap _.nested enterResults
           , updating: [Array.catMaybes updateTransitions]
           , exiting: [Array.catMaybes exitTransitions]
           }
@@ -304,7 +304,7 @@ rerenderTree doc parent tree = do
     -> Maybe (GUPSpec a)
     -> Int
     -> a
-    -> Effect { element :: Element, childSelections :: SelectionMap, transitions :: Maybe ElementTransitions }
+    -> Effect { element :: Element, childSelections :: SelectionMap, transitions :: Maybe ElementTransitions, nested :: Array (Array ElementTransitions) }
   renderEnteringItem p foldName keyFn template gupSpec idx datum = do
     let itemTree = template datum  -- Template captures datum in closures
     let key = keyFn datum
@@ -332,11 +332,16 @@ rerenderTree doc parent tree = do
           { element: el
           , childSelections: Array.foldl Map.union Map.empty (map _.selections childMaps)
           , transitions
+          -- The enter transitions of joins inside this element. They were
+          -- dropped here, so a join with an enter phase nested in an element
+          -- that is itself entering (a keyed group per item, say) never
+          -- animated: its elements sat at the enter phase's starting attrs.
+          , nested: Array.concatMap _.entering childMaps
           }
 
       _ -> do
         el <- createElementWithNS Group doc
-        pure { element: el, childSelections: Map.empty, transitions: Nothing }
+        pure { element: el, childSelections: Map.empty, transitions: Nothing, nested: [] }
 
   -- Process child tree (datum already captured in closures)
   goWithDatum :: Element -> Tree -> Effect InterpResult
@@ -356,7 +361,7 @@ rerenderTree doc parent tree = do
       let childMaps = Array.foldl Map.union Map.empty (map _.childSelections results)
       pure
         { selections: Map.insert foldSpec.name elements childMaps
-        , entering: [Array.catMaybes (map _.transitions results)]
+        , entering: [Array.catMaybes (map _.transitions results)] <> Array.concatMap _.nested results
         , updating: []
         , exiting: []
         }
