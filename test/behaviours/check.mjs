@@ -80,6 +80,7 @@ try {
   ]);
   expect('a join update from a value that is not a number', await run('updateFromAnUnparseableValue'), [['svg', [], [dot(['cx=10.0'])]]]);
   expect('a join update still animates a number: half way, at the end', await run('updateStillAnimates'), ['3.0', '4.0']);
+  expect('a join update sets a numeric label at once, never counting through fractions', await run('updateANumericLabel'), ['6', '6']);
   expect('a join update phase with no transition', await run('updateWithoutATransition'), [['svg', [], [dot(['fill=blue', 'r=4.0'])]]]);
   expect('a join enter phase that starts from a colour, at the end', await run('enterFromAColour'), [['svg', [], [dot(['fill=red', 'r=5.0'])]]]);
   expect('a join enter phase with no transition', await run('enterWithoutATransition'), [['svg', [], [dot(['fill=red', 'r=5.0'])]]]);

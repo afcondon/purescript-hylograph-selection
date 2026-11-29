@@ -578,8 +578,11 @@ rerenderTree doc parent tree = do
   -- A transition of one attribute from one value to another, when the two
   -- are numbers in a common unit (see Hylograph.HATS.Measure); Nothing
   -- when they are not, and the attribute is to be set instead.
+  -- `textContent` is text, never a quantity: a label that reads as a number
+  -- is set at once, never counted through fractions.
   transitionBetween
     :: String -> String -> String -> Number -> Number -> _ -> Maybe AttrTransition
+  transitionBetween "textContent" _ _ _ _ _ = Nothing
   transitionBetween name fromText toText duration delay easing =
     spanBetween fromText toText <#> \span ->
       { attrName: name, from: span.from, to: span.to, unit: span.unit, elapsed: 0.0, duration, delay, easing }

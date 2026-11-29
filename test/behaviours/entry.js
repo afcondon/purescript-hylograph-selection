@@ -307,6 +307,20 @@ window.scenarios = {
     return [halfway, document.querySelector('circle').getAttribute('r')];
   },
 
+  // A label that reads as a number, under an update transition: text is
+  // never a quantity, so half way it is already the new label.
+  updateANumericLabel() {
+    fresh();
+    const gup = { enter: noPhase, update: phase([], 100), exit: noPhase };
+    const labels = (text) => svg([HATS.forEachWithGUP('labels')(Text)(['a'])((key) => key)(() => HATS.elem(Text)([HATS.staticStr('textContent')(text)])([]))(gup)]);
+    render(labels('5'));
+    const result = render(labels('6'));
+    tickOnce(result, 50);
+    const halfway = document.querySelector('text').textContent;
+    tickToTheEnd(result);
+    return [halfway, document.querySelector('text').textContent];
+  },
+
   // An update phase with no transition: the new values are simply drawn.
   updateWithoutATransition() {
     fresh();
