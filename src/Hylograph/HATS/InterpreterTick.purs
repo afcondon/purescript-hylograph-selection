@@ -36,8 +36,8 @@ import Hylograph.Behavior.Types (DragConfig(..), ZoomConfig(..), ScaleExtent(..)
 import Hylograph.Behavior.Types (HighlightClass(..)) as HC
 import Hylograph.Interaction.Coordinated (InteractionState(..), InteractionTrigger(..), BoundingBox)
 import Hylograph.Interaction.Coordinated (InteractionState(..)) as IS
-import Hylograph.Element.Types (ElementType(..))
-import Hylograph.Internal.Element.Operations (createElementWithNS)
+import Hylograph.Element.Types (ElementType(..), RenderContext(..), elementContext)
+import Hylograph.Internal.Element.Operations (createElementWithNS, elementTypeToString)
 import Web.DOM.Element (Element)
 import Web.DOM.Element (toNode) as Element
 import Web.DOM.Node (appendChild) as Node
@@ -139,19 +139,27 @@ rerenderTree doc parent tree = do
   goWithDomIdx p domIdx = case _ of
     Empty -> pure { result: emptyResult, elementsCreated: 0 }
 
+    -- The element at this position is kept only if it is what the tree asks
+    -- for: the same kind of element, and not one of a join's items. Anything
+    -- else is replaced, children and behaviours with it, rather than
+    -- reshaped. A kept element is given this tree's attributes, and loses
+    -- those an earlier tree gave it that this one does not name.
     Elem spec -> do
       existingChildren <- getChildElements p
       el <- case Array.index existingChildren domIdx of
         Just existing -> do
-          applyAttrs existing spec.attrs
-          applyBehaviors existing spec.behaviors
-          pure existing
+          kept <- isStaticElementOfKind existing (elementNamespace spec.elemType) (elementTypeToString spec.elemType)
+          if kept then pure existing
+          else do
+            replacement <- createElementWithNS spec.elemType doc
+            replaceElement existing replacement
+            pure replacement
         Nothing -> do
           el <- createElementWithNS spec.elemType doc
           appendTo p el
-          applyAttrs el spec.attrs
-          applyBehaviors el spec.behaviors
           pure el
+      drawAttrs el spec.attrs
+      applyBehaviors el spec.behaviors
       childResult <- processChildren el spec.children
       pure { result: childResult, elementsCreated: 1 }
 
@@ -187,6 +195,10 @@ rerenderTree doc parent tree = do
                 transitions <- createExitTransitions element phaseSpec exitIdx
                 -- Apply only non-numeric attrs (colors etc. - can't animate anyway)
                 applyNonNumericAttrs element phaseSpec.attrs
+                -- An exiting element can come back (its key returns before
+                -- the transition ends): the next template then takes away
+                -- what the exit phase gave it.
+                noteAttributes element (map attrName phaseSpec.attrs)
                 pure $ Just { element, attrs: transitions }
               Nothing -> do
                 removeElement element
@@ -222,18 +234,19 @@ rerenderTree doc parent tree = do
                   Just phaseSpec -> do
                     applyNonNumericAttrs element templateAttrs
                     transitions <- createUpdateTransitions element templateAttrs phaseSpec updateIdx
+                    keepOnlyAttributes element (map attrName templateAttrs)
                     -- Clear and rebuild children for UPDATE
                     clearChildren element
                     _ <- traverse (goWithDatum element) templateChildren
                     pure $ Just { element, attrs: transitions }
                   Nothing -> do
-                    applyAttrs element templateAttrs
+                    drawAttrs element templateAttrs
                     -- Clear and rebuild children for UPDATE
                     clearChildren element
                     _ <- traverse (goWithDatum element) templateChildren
                     pure Nothing
                 Nothing -> do
-                  applyAttrs element templateAttrs
+                  drawAttrs element templateAttrs
                   -- Clear and rebuild children for UPDATE
                   clearChildren element
                   _ <- traverse (goWithDatum element) templateChildren
@@ -315,13 +328,14 @@ rerenderTree doc parent tree = do
         setKey el key
         setFoldName el foldName
         bindDatum el datum  -- Bind datum for behaviors that read __data__
-        applyAttrs el spec.attrs
+        drawAttrs el spec.attrs
 
         transitions <- case gupSpec of
           Just gs -> case gs.enter of
             Just phaseSpec -> do
               ts <- createEnterTransitions el spec.attrs phaseSpec idx
               applyAttrs el phaseSpec.attrs  -- Apply enter phase (starting state)
+              noteAttributes el (map attrName phaseSpec.attrs)
               pure $ Just { element: el, attrs: ts }
             Nothing -> pure Nothing
           Nothing -> pure Nothing
@@ -350,7 +364,7 @@ rerenderTree doc parent tree = do
     Elem spec -> do
       el <- createElementWithNS spec.elemType doc
       appendTo p el
-      applyAttrs el spec.attrs
+      drawAttrs el spec.attrs
       applyBehaviors el spec.behaviors
       childResults <- traverse (goWithDatum el) spec.children
       pure $ Array.foldl combineResults emptyResult childResults
@@ -369,6 +383,16 @@ rerenderTree doc parent tree = do
   -- ==========================================================================
   -- Attribute Application (Thunked)
   -- ==========================================================================
+
+  -- Give an element the attributes of the tree being drawn, and only those:
+  -- what an earlier tree set and this one does not name is taken away. Only
+  -- attributes HATS set are ever removed; what other code put on the element
+  -- (a highlight class, a zoom transform) is left alone unless the tree
+  -- itself names it.
+  drawAttrs :: Element -> Array Attr -> Effect Unit
+  drawAttrs el attrs = do
+    applyAttrs el attrs
+    keepOnlyAttributes el (map attrName attrs)
 
   applyAttrs :: Element -> Array Attr -> Effect Unit
   applyAttrs el attrs = do
@@ -642,6 +666,31 @@ foreign import setFoldName :: Element -> String -> Effect Unit
 foreign import getChildElements :: Element -> Effect (Array Element)
 foreign import getChildElementsForFold :: Element -> String -> String -> Effect (Array Element)
 foreign import removeElement :: Element -> Effect Unit
+
+-- | Is this element one a static `Elem` of this kind (namespace URI, local
+-- | name) can be drawn onto? A join's item is not, whatever its kind.
+foreign import isStaticElementOfKind :: Element -> String -> String -> Effect Boolean
+
+-- | Put the second element where the first is. The first is dropped with its
+-- | children, and its coordinated behaviours are unregistered.
+foreign import replaceElement :: Element -> Element -> Effect Unit
+
+-- | Record the attributes the tree being drawn names, removing those an
+-- | earlier draw recorded that are not among them.
+foreign import keepOnlyAttributes :: Element -> Array String -> Effect Unit
+
+-- | Add to the record of attributes HATS has set, removing nothing.
+foreign import noteAttributes :: Element -> Array String -> Effect Unit
+
+attrName :: Attr -> String
+attrName = case _ of
+  StaticAttr name _ -> name
+  ThunkedAttr name _ -> name
+
+elementNamespace :: ElementType -> String
+elementNamespace elementType = case elementContext elementType of
+  SVGContext -> "http://www.w3.org/2000/svg"
+  HTMLContext -> "http://www.w3.org/1999/xhtml"
 
 -- | The sibling a fold's elements are kept in front of (or the end of the parent).
 foreign import data Anchor :: Type

@@ -126,6 +126,52 @@ export const removeElement = el => () => {
   }
 };
 
+// A static Elem may be drawn onto an element only of its own kind, and never
+// onto one of a join's items (which carry the join's name).
+export const isStaticElementOfKind = el => namespace => localName => () =>
+  el.namespaceURI === namespace &&
+  el.localName === localName &&
+  !el.hasAttribute('data-hats-fold');
+
+// Put `replacement` where `el` is. `el` goes with its children; its
+// coordinated behaviours leave their registries, as a redraw without them would.
+export const replaceElement = el => replacement => () => {
+  const forget = (element) => {
+    beginBehaviors(element)();
+    endBehaviors(element)();
+    for (const child of element.children) forget(child);
+  };
+  forget(el);
+  if (el.parentNode) el.parentNode.replaceChild(replacement, el);
+};
+
+// The attributes HATS has set on an element, by the names the tree used, so a
+// later draw can take away the ones it no longer names. Attributes that other
+// code set are never in the record, so never removed.
+function removeDrawnAttribute(el, name) {
+  if (name === 'textContent') {
+    for (const node of Array.from(el.childNodes)) if (node.nodeType === 3) el.removeChild(node);
+  } else if (name.startsWith('xlink:')) {
+    el.removeAttributeNS('http://www.w3.org/1999/xlink', name.slice(6));
+  } else if (name.startsWith('xml:')) {
+    el.removeAttributeNS('http://www.w3.org/XML/1998/namespace', name.slice(4));
+  } else {
+    el.removeAttribute(name);
+  }
+}
+
+export const keepOnlyAttributes = el => names => () => {
+  const previous = el.__hatsAttributes;
+  const current = new Set(names);
+  if (previous) for (const name of previous) if (!current.has(name)) removeDrawnAttribute(el, name);
+  el.__hatsAttributes = current;
+};
+
+export const noteAttributes = el => names => () => {
+  const record = el.__hatsAttributes || (el.__hatsAttributes = new Set());
+  for (const name of names) record.add(name);
+};
+
 // =============================================================================
 // Cursor helper (used by pure PureScript attachClickWithModifierPurs)
 // =============================================================================

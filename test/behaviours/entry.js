@@ -8,10 +8,24 @@ import * as Behavior from '../../output/Hylograph.Behavior.Types/index.js';
 import * as Maybe from '../../output/Data.Maybe/index.js';
 
 const Div = Element.Div.value;
+const Span = Element.Span.value;
+const Svg = Element.SVG.value;
+const Circle = Element.Circle.value;
+const Line = Element.Line.value;
+const Text = Element.Text.value;
 const div = (id, children = []) => HATS.elem(Div)([HATS.staticStr('id')(id)])(children);
 const render = (tree) => Tick.rerender('#root')(tree)();
 const fresh = () => { document.body.innerHTML = '<div id="root"></div>'; };
 const click = (id) => document.getElementById(id).dispatchEvent(new MouseEvent('click', { bubbles: true }));
+// An element as plain data: its tag, its attributes sorted by name, its
+// text (when it has no element children) and its element children.
+const describe = (el) => {
+  const attributes = Array.from(el.attributes).map((a) => `${a.name}=${a.value}`).sort();
+  const children = Array.from(el.children).map(describe);
+  return children.length ? [el.localName, attributes, children] : [el.localName, attributes, el.textContent];
+};
+const drawn = () => Array.from(document.getElementById('root').children).map(describe);
+const svg = (children) => HATS.elem(Svg)([])(children);
 const enter = (id) => document.getElementById(id).dispatchEvent(new MouseEvent('mouseenter'));
 
 window.scenarios = {
@@ -163,5 +177,70 @@ window.scenarios = {
     render(div('outer', [items(['x', 'y']), div('inner', [div('a')])]));
     seen.push(ids(), Array.from(document.getElementById('inner').children).map((child) => child.id));
     return seen;
+  },
+
+  // A redraw that puts an element of another kind where one was: the
+  // element there must be of the new kind, with only the new attributes.
+  tagChanged() {
+    fresh();
+    render(svg([HATS.elem(Circle)([HATS.staticNum('r')(5)])([])]));
+    render(svg([HATS.elem(Line)([HATS.staticNum('x2')(10)])([])]));
+    const svgLine = drawn();
+    render(div('outer', [div('a')]));
+    render(div('outer', [HATS.elem(Span)([HATS.staticStr('id')('a')])([])]));
+    return [svgLine, drawn()];
+  },
+
+  // The same, where the old element had children and behaviours: they go
+  // with it, and the old element no longer answers its handler.
+  tagChangedDropsTheOld() {
+    fresh();
+    let clicks = 0;
+    render(div('outer', [HATS.withBehaviors([HATS.onClick(() => { clicks++; })])(div('a', [div('inner')]))]));
+    const old = document.getElementById('a');
+    render(div('outer', [HATS.elem(Span)([HATS.staticStr('id')('a')])([])]));
+    old.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    return { drawn: drawn(), oldInDocument: document.contains(old), clicks };
+  },
+
+  // An attribute that the next tree no longer names is taken away.
+  attributeRemoved() {
+    fresh();
+    render(svg([HATS.elem(Line)([HATS.staticStr('stroke-dasharray')('4 2'), HATS.staticNum('x2')(1)])([])]));
+    render(svg([HATS.elem(Line)([HATS.staticNum('x2')(1)])([])]));
+    const once = drawn();
+    render(svg([HATS.elem(Text)([HATS.staticStr('textContent')('words')])([])]));
+    render(svg([HATS.elem(Text)([])([])]));
+    return [once, drawn()];
+  },
+
+  // The same for an element kept by a join: its template no longer names it.
+  attributeRemovedFromAJoinItem() {
+    fresh();
+    const tree = (attributes) => svg([HATS.forEach('dots')(Circle)(['a'])((key) => key)(() => HATS.elem(Circle)(attributes)([]))]);
+    render(tree([HATS.staticNum('r')(2), HATS.staticStr('fill')('red')]));
+    render(tree([HATS.staticNum('r')(3)]));
+    return drawn();
+  },
+
+  // An attribute that HATS never set (put there by other code) is left alone.
+  foreignAttributeKept() {
+    fresh();
+    render(svg([HATS.elem(Circle)([HATS.staticNum('r')(5)])([])]));
+    document.querySelector('circle').setAttribute('data-elsewhere', 'yes');
+    render(svg([HATS.elem(Circle)([HATS.staticNum('r')(6)])([])]));
+    return drawn();
+  },
+
+  // A static element drawn where a join's element was is a new element, not
+  // the join's: when the join comes back it does not find its old item there.
+  staticElementWhereAJoinWas() {
+    fresh();
+    const dots = (keys) => HATS.forEach('dots')(Circle)(keys)((key) => key)(() => HATS.elem(Circle)([HATS.staticNum('r')(1)])([]));
+    render(svg([dots(['a'])]));
+    render(svg([HATS.elem(Circle)([HATS.staticNum('r')(9)])([])]));
+    const between = drawn();
+    render(svg([dots(['a', 'b'])]));
+    return [between, drawn()];
   },
 };

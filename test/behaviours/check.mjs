@@ -7,14 +7,18 @@
 // tree gives it: one listener however many times it has been drawn, calling
 // the handler from the latest tree. This renders trees repeatedly and counts.
 import { spawnSync } from 'node:child_process';
+import { createRequire } from 'node:module';
 import { readFileSync, mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const here = dirname(fileURLToPath(import.meta.url));
-const films = join(here, '../../../../hylograph-films/a-join-is-a-fold/node_modules');
-const { default: puppeteer } = await import(pathToFileURL(join(films, 'puppeteer-core/lib/esm/puppeteer/puppeteer-core.js')));
+// puppeteer-core is not a dependency of this library; it is borrowed from a
+// checkout that has it. PUPPETEER_MODULES names that node_modules directory.
+const films = process.env.PUPPETEER_MODULES || join(here, '../../../../hylograph-films/a-join-is-a-fold/node_modules');
+// Resolved as a package from there, so its internal layout does not matter.
+const { default: puppeteer } = await import(pathToFileURL(createRequire(join(films, 'resolve-from-here.js')).resolve('puppeteer-core')));
 const chrome = process.env.CHROME || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
 
 const out = join(mkdtempSync(join(tmpdir(), 'hats-behaviours-')), 'bundle.js');
@@ -51,6 +55,24 @@ try {
   expect('redrawn with fewer children: the children', await run('fewerChildren'), [['a', 'b', 'c'], ['a'], ['a', 'b'], []]);
   expect('redrawn with fewer children beside a fold: outer, then inner', await run('fewerChildrenBesideAFold'),
     [['item-x', 'item-y', 'inner', 'after'], ['item-x', 'item-y', 'inner'], ['a']]);
+  expect('a circle redrawn as a line; a div redrawn as a span', await run('tagChanged'), [
+    [['svg', [], [['line', ['x2=10.0'], '']]]],
+    [['div', ['id=outer'], [['span', ['id=a'], '']]]],
+  ]);
+  expect('an element redrawn as another kind: its children, its place and its handler go', await run('tagChangedDropsTheOld'),
+    { drawn: [['div', ['id=outer'], [['span', ['id=a'], '']]]], oldInDocument: false, clicks: 0 });
+  expect('an attribute (and a text) the next tree does not name', await run('attributeRemoved'), [
+    [['svg', [], [['line', ['x2=1.0'], '']]]],
+    [['svg', [], [['text', [], '']]]],
+  ]);
+  expect('an attribute a join item\'s next template does not name', await run('attributeRemovedFromAJoinItem'),
+    [['svg', [], [['circle', ['data-hats-fold=dots', 'data-hats-key=a', 'r=3.0'], '']]]]);
+  expect('an attribute set by other code survives a redraw', await run('foreignAttributeKept'),
+    [['svg', [], [['circle', ['data-elsewhere=yes', 'r=6.0'], '']]]]);
+  expect('a static element where a join was, then the join again', await run('staticElementWhereAJoinWas'), [
+    [['svg', [], [['circle', ['r=9.0'], '']]]],
+    [['svg', [], [['circle', ['data-hats-fold=dots', 'data-hats-key=a', 'r=1.0'], ''], ['circle', ['data-hats-fold=dots', 'data-hats-key=b', 'r=1.0'], '']]]],
+  ]);
   if (errors.length) { console.log(`FAIL the page threw: ${errors.join(' | ')}`); failed++; }
 } finally {
   await browser.close();

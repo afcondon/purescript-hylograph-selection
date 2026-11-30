@@ -30,6 +30,22 @@ When the *entire tree structure changes* (not just the data within a fold), GUP 
 - The interpreter reuses elements by position, not by semantic meaning
 - Orphaned elements from the old structure remain in the DOM
 
+What a redraw does guarantee for the static elements (`elem`) it matches by
+position:
+
+- an element is kept only if it is the kind the new tree asks for (a `Circle`
+  where a `Circle` was) and is not one of a fold's items; otherwise it is
+  replaced, with its children and behaviours;
+- a kept element ends up with exactly the attributes the new tree names: an
+  attribute an earlier tree set and this one does not name is removed. The
+  same holds for a fold's kept items and their template. Attributes HATS never
+  set (put there by other code) are left alone.
+
+So a redraw never leaves a circle carrying a line's attributes, but elements
+matched by position lose their identity (and anything a transition or a
+handler had attached to them) when the shape of the tree changes. Where that
+matters, put the varying part in a keyed fold.
+
 Use `clearContainer` when switching between fundamentally different visualizations:
 
 [source,purescript]
