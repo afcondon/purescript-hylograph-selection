@@ -84,6 +84,27 @@ try {
   expect('a join enter phase that starts from a colour, at the end', await run('enterFromAColour'), [['svg', [], [dot(['fill=red', 'r=5.0'])]]]);
   expect('a join enter phase with no transition', await run('enterWithoutATransition'), [['svg', [], [dot(['fill=red', 'r=5.0'])]]]);
   expect('a join exit phase to a numeric attribute the item lacked', await run('exitToANewNumericAttribute'), { cx: '10.0', left: [['svg', [], '']] });
+  // Units. A number with a unit keeps its unit through a transition; two
+  // values in different units (or a unit and a bare number other than 0)
+  // are not interpolated: the target is set at once.
+  expect('update from 10% to 50%: at once, half way, at the end', await run('updateBetween', '10%', '50%'), ['10%', '30.0%', '50.0%']);
+  expect('update from 10px to 30px', await run('updateBetween', '10px', '30px'), ['10px', '20.0px', '30.0px']);
+  expect('update from 1em to 3EM (units are not case-sensitive): the target\'s unit', await run('updateBetween', '1em', '3EM'), ['1em', '2.0EM', '3.0EM']);
+  expect('update from 10px to 50%: set at once', await run('updateBetween', '10px', '50%'), ['50%', '50%', '50%']);
+  expect('update from 10 to 50%: set at once', await run('updateBetween', '10', '50%'), ['50%', '50%', '50%']);
+  expect('update from 10% to 50: set at once', await run('updateBetween', '10%', '50'), ['50', '50', '50']);
+  expect('update from 0 to 50%: 0 is 0 in any unit', await run('updateBetween', '0', '50%'), ['0', '25.0%', '50.0%']);
+  expect('enter from 0% to 50%', await run('enterBetween', '0%', '50%'), ['0%', '25.0%', '50.0%']);
+  expect('enter from 0px to 50%: set at once', await run('enterBetween', '0px', '50%'), ['50%', '50%', '50%']);
+  expect('exit from 10% to 50%: half way', await run('exitBetween', '10%', '50%'), '30.0%');
+  // What counts as a number: the whole value, a number and at most a known
+  // unit, with space only around it.
+  expect('update from 12abc to 20abc: not a number, set at once', await run('updateBetween', '12abc', '20abc'), ['20abc', '20abc', '20abc']);
+  expect('update from 1e1 to 3e1: exponents are numbers', await run('updateBetween', '1e1', '3e1'), ['1e1', '20.0', '30.0']);
+  expect('update from " 10 " to "30": space around a number', await run('updateBetween', ' 10 ', '30'), [' 10 ', '20.0', '30.0']);
+  expect('update from "" to 30: set at once', await run('updateBetween', '', '30'), ['30', '30', '30']);
+  expect('update from 1 0 to 30: set at once', await run('updateBetween', '1 0', '30'), ['30', '30', '30']);
+  expect('update from 10 to Infinity: set at once', await run('updateBetween', '10', 'Infinity'), ['Infinity', 'Infinity', 'Infinity']);
   if (errors.length) { console.log(`FAIL the page threw: ${errors.join(' | ')}`); failed++; }
 } finally {
   await browser.close();

@@ -16,6 +16,7 @@ module Hylograph.HATS.InterpreterTick
 
 import Prelude
 
+import Control.Alternative (guard)
 import Data.Array as Array
 import Data.Int (toNumber)
 import Data.Map (Map)
@@ -31,6 +32,7 @@ import Data.TraversableWithIndex (traverseWithIndex)
 import Effect (Effect, foreachE)
 
 import Hylograph.HATS (Tree(..), SomeFold, runSomeFold, Enumeration(..), Assembly(..), TraversalOrder(..), Attr(..), ThunkedBehavior(..), GUPSpec, PhaseSpec)
+import Hylograph.HATS.Measure (spanBetween)
 import Hylograph.HATS.Transitions (HATSTransitions(..), ElementTransitions, AttrTransition, toTickEasing)
 import Hylograph.Behavior.Types (DragConfig(..), ZoomConfig(..), ScaleExtent(..), HighlightClass(..), TooltipTrigger(..))
 import Hylograph.Behavior.Types (HighlightClass(..)) as HC
@@ -45,7 +47,6 @@ import Web.DOM.Document (Document)
 import Web.HTML (window)
 import Web.HTML.Window (document)
 import Web.HTML.HTMLDocument as HTMLDocument
-import Data.Number as Number
 import Data.Nullable (Nullable, toNullable)
 
 -- | Selection map - named selections for later access
@@ -507,20 +508,10 @@ rerenderTree doc parent tree = do
 
   mkEnterTransition
     :: Number -> Number -> _ -> Array Attr -> Attr -> Effect (Maybe AttrTransition)
-  mkEnterTransition duration delay easing templateAttrs = case _ of
-    StaticAttr name fromVal -> do
-      let toVal = findAttrValue name templateAttrs
-      case { from: parseNumber fromVal, to: toVal } of
-        { from: Just fromNum, to: Just toNum } ->
-          pure $ Just { attrName: name, from: fromNum, to: toNum, elapsed: 0.0, duration, delay, easing }
-        _ -> pure Nothing
-    ThunkedAttr name thunk -> do
-      let fromNum = parseNumber (thunk unit)
-      let toVal = findAttrValue name templateAttrs
-      case { from: fromNum, to: toVal } of
-        { from: Just f, to: Just t } ->
-          pure $ Just { attrName: name, from: f, to: t, elapsed: 0.0, duration, delay, easing }
-        _ -> pure Nothing
+  mkEnterTransition duration delay easing templateAttrs attr =
+    pure do
+      toText <- findAttrText (attrName attr) templateAttrs
+      transitionBetween (attrName attr) (attrText attr) toText duration delay easing
 
   createUpdateTransitions
     :: Element
@@ -539,22 +530,15 @@ rerenderTree doc parent tree = do
         let easing = toTickEasing cfg.easing
         Array.catMaybes <$> traverse (mkUpdateTransition el duration delay easing) templateAttrs
 
+  -- An update moves only what changes.
   mkUpdateTransition
     :: Element -> Number -> Number -> _ -> Attr -> Effect (Maybe AttrTransition)
-  mkUpdateTransition el duration delay easing = case _ of
-    StaticAttr name toVal -> do
-      fromStr <- getAttribute el name
-      case { from: parseNumber fromStr, to: parseNumber toVal } of
-        { from: Just fromNum, to: Just toNum } | fromNum /= toNum ->
-          pure $ Just { attrName: name, from: fromNum, to: toNum, elapsed: 0.0, duration, delay, easing }
-        _ -> pure Nothing
-    ThunkedAttr name thunk -> do
-      fromStr <- getAttribute el name
-      let toNum = parseNumber (thunk unit)
-      case { from: parseNumber fromStr, to: toNum } of
-        { from: Just f, to: Just t } | f /= t ->
-          pure $ Just { attrName: name, from: f, to: t, elapsed: 0.0, duration, delay, easing }
-        _ -> pure Nothing
+  mkUpdateTransition el duration delay easing attr = do
+    fromText <- getAttribute el (attrName attr)
+    pure do
+      transition <- transitionBetween (attrName attr) fromText (attrText attr) duration delay easing
+      guard (transition.from /= transition.to)
+      pure transition
 
   createExitTransitions
     :: Element
@@ -574,37 +558,31 @@ rerenderTree doc parent tree = do
 
   mkExitTransition
     :: Element -> Number -> Number -> _ -> Attr -> Effect (Maybe AttrTransition)
-  mkExitTransition el duration delay easing = case _ of
-    StaticAttr name toVal -> do
-      fromStr <- getAttribute el name
-      case { from: parseNumber fromStr, to: parseNumber toVal } of
-        { from: Just fromNum, to: Just toNum } ->
-          pure $ Just { attrName: name, from: fromNum, to: toNum, elapsed: 0.0, duration, delay, easing }
-        _ -> pure Nothing
-    ThunkedAttr name thunk -> do
-      fromStr <- getAttribute el name
-      let toVal = thunk unit
-      case { from: parseNumber fromStr, to: parseNumber toVal } of
-        { from: Just fromNum, to: Just toNum } ->
-          pure $ Just { attrName: name, from: fromNum, to: toNum, elapsed: 0.0, duration, delay, easing }
-        _ -> pure Nothing
+  mkExitTransition el duration delay easing attr = do
+    fromText <- getAttribute el (attrName attr)
+    pure (transitionBetween (attrName attr) fromText (attrText attr) duration delay easing)
 
   -- ==========================================================================
   -- Helpers
   -- ==========================================================================
 
-  findAttrValue :: String -> Array Attr -> Maybe Number
-  findAttrValue name attrs =
-    Array.findMap (getAttrNum name) attrs
+  -- A transition of one attribute from one value to another, when the two
+  -- are numbers in a common unit (see Hylograph.HATS.Measure); Nothing
+  -- when they are not, and the attribute is to be set instead.
+  transitionBetween
+    :: String -> String -> String -> Number -> Number -> _ -> Maybe AttrTransition
+  transitionBetween name fromText toText duration delay easing =
+    spanBetween fromText toText <#> \span ->
+      { attrName: name, from: span.from, to: span.to, unit: span.unit, elapsed: 0.0, duration, delay, easing }
 
-  getAttrNum :: String -> Attr -> Maybe Number
-  getAttrNum targetName = case _ of
-    StaticAttr name val | name == targetName -> parseNumber val
-    ThunkedAttr name thunk | name == targetName -> parseNumber (thunk unit)
-    _ -> Nothing
+  findAttrText :: String -> Array Attr -> Maybe String
+  findAttrText name attrs =
+    attrText <$> Array.find (\attr -> attrName attr == name) attrs
 
-  parseNumber :: String -> Maybe Number
-  parseNumber = Number.fromString
+  attrText :: Attr -> String
+  attrText = case _ of
+    StaticAttr _ value -> value
+    ThunkedAttr _ thunk -> thunk unit
 
 -- ============================================================================
 -- Enumeration

@@ -348,4 +348,42 @@ window.scenarios = {
     tickToTheEnd(result);
     return { cx, left: drawn() };
   },
+
+  // A kept item's attribute moved by an update transition from one value
+  // to another, both strings: the circle's cx half way and at the end.
+  updateBetween(from, to) {
+    fresh();
+    const gup = { enter: noPhase, update: phase([], 100), exit: noPhase };
+    render(dots(['a'], [HATS.staticStr('cx')(from)], gup));
+    const result = render(dots(['a'], [HATS.staticStr('cx')(to)], gup));
+    const atOnce = document.querySelector('circle').getAttribute('cx');
+    tickOnce(result, 50);
+    const halfway = document.querySelector('circle').getAttribute('cx');
+    tickToTheEnd(result);
+    return [atOnce, halfway, document.querySelector('circle').getAttribute('cx')];
+  },
+
+  // An entering item whose enter phase starts cx at `from`, its template
+  // ending it at `to`: cx at once, half way and at the end.
+  enterBetween(from, to) {
+    fresh();
+    const gup = { enter: phase([HATS.staticStr('cx')(from)], 100), update: noPhase, exit: noPhase };
+    const result = render(dots(['a'], [HATS.staticStr('cx')(to)], gup));
+    const atOnce = document.querySelector('circle').getAttribute('cx');
+    tickOnce(result, 50);
+    const halfway = document.querySelector('circle').getAttribute('cx');
+    tickToTheEnd(result);
+    return [atOnce, halfway, document.querySelector('circle').getAttribute('cx')];
+  },
+
+  // An exiting item whose exit phase takes cx from `from` to `to`: cx half
+  // way (the element is gone at the end).
+  exitBetween(from, to) {
+    fresh();
+    const gup = { enter: noPhase, update: noPhase, exit: phase([HATS.staticStr('cx')(to)], 100) };
+    render(dots(['a'], [HATS.staticStr('cx')(from)], gup));
+    const result = render(dots([], [], gup));
+    tickOnce(result, 50);
+    return document.querySelector('circle').getAttribute('cx');
+  },
 };

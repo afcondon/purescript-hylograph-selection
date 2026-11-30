@@ -62,6 +62,7 @@ type AttrTransition =
   { attrName :: String
   , from :: Number
   , to :: Number
+  , unit :: String         -- Written after each value: "%", "px", or "" for none
   , elapsed :: Number      -- Milliseconds elapsed
   , duration :: Number     -- Total duration in ms
   , delay :: Number        -- Delay before starting in ms
@@ -151,7 +152,7 @@ tickAttr deltaMs attr =
 applyAttr :: Element -> AttrTransition -> Effect Unit
 applyAttr el attr = do
   let value = currentAttrValue attr
-  setAttribute el attr.attrName (show value)
+  setAttribute el attr.attrName (show value <> attr.unit)
 
 -- | Get the current interpolated value for an attribute
 currentAttrValue :: AttrTransition -> Number
