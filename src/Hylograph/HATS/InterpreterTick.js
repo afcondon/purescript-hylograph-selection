@@ -161,6 +161,9 @@ function removeDrawnAttribute(el, name) {
 }
 
 export const keepOnlyAttributes = el => names => () => {
+  // This draw decides what the element has; an enter phase still running
+  // no longer has anything of its own to take away.
+  delete el.__hatsEnterOnly;
   const previous = el.__hatsAttributes;
   const current = new Set(names);
   if (previous) for (const name of previous) if (!current.has(name)) removeDrawnAttribute(el, name);
@@ -170,6 +173,13 @@ export const keepOnlyAttributes = el => names => () => {
 export const noteAttributes = el => names => () => {
   const record = el.__hatsAttributes || (el.__hatsAttributes = new Set());
   for (const name of names) record.add(name);
+  if (el.__hatsEnterOnly) for (const name of names) el.__hatsEnterOnly.delete(name);
+};
+
+// Attributes only the enter phase names, removed when the enter ends (see
+// endEnterPhase in Hylograph.HATS.Transitions). Called after noteAttributes.
+export const holdUntilEnterEnds = el => names => () => {
+  if (names.length) el.__hatsEnterOnly = new Set(names);
 };
 
 // =============================================================================

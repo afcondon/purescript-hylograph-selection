@@ -25,6 +25,34 @@ slideDown :: TransitionConfig
 slideDown = { duration: 300, delay: 100, ease: "easeBackOut" }
 ----
 
+== What a Join's Phase Moves, and What It Sets
+
+A HATS join phase (enter, update, exit) with a transition moves an
+attribute only between two numbers in a common unit:
+
+* `"10"` to `"50"`, `"10%"` to `"50%"`, `"1em"` to `"3em"`: moved, and
+  written with the unit (`"30.0%"` half way).
+* `"0"` to `"50%"`: moved too, since 0 is 0 in any unit.
+* `"10px"` to `"50%"`, or `"10"` to `"50%"`: there is no value in
+  between without knowing what the unit resolves to, so the target is set
+  at once. So is anything that is not a single number with at most one
+  known unit: a colour, a keyword, `"translate(10,20)"`, `"12abc"`.
+
+The whole value must be the number (space around it aside), so `"12abc"`
+is not read as 12.
+
+An attribute that the *enter* phase names but the template does not
+belongs to the enter alone: it holds while the enter's transitions run and
+is removed when they end. If the enter phase has no transition, or none of
+its attributes moves, it is never set. To fade an element in, name the
+attribute in both:
+
+[source,purescript]
+----
+-- enter: opacity 0, template: opacity 1  -> fades in
+-- enter: opacity 0, template: no opacity -> hidden while entering, then shown
+----
+
 == Next Steps
 
 * xref:how-to/data-joins.adoc[Data Joins Deep Dive]

@@ -339,14 +339,23 @@ rerenderTree doc parent tree = do
           Just gs -> case gs.enter of
             Just phaseSpec -> do
               ts <- createEnterTransitions el spec.attrs phaseSpec idx
-              applyAttrs el phaseSpec.attrs  -- Apply enter phase (starting state)
+              -- An attribute the enter phase names and the template does
+              -- not is the enter phase's alone: it holds while the enter's
+              -- transitions run and is gone when they end. With nothing to
+              -- run (no transition, or none that moves) it is never set.
+              let templateNames = map attrName spec.attrs
+              let enterOnly = Array.filter (\attr -> not (Array.elem (attrName attr) templateNames)) phaseSpec.attrs
+              let lasting = Array.filter (\attr -> Array.elem (attrName attr) templateNames) phaseSpec.attrs
+              let held = if Array.null ts then [] else enterOnly
+              applyAttrs el (lasting <> held)  -- Apply enter phase (starting state)
               -- A starting value that no transition moves on from (a
               -- colour, or any value when the phase has no transition) is
               -- put back to the template's value, or the element would stay
               -- at its starting state for good.
-              let started = map attrName phaseSpec.attrs
+              let started = map attrName lasting
               setWhatDoesNotMove el ts (Array.filter (\attr -> Array.elem (attrName attr) started) spec.attrs)
-              noteAttributes el (map attrName phaseSpec.attrs)
+              noteAttributes el (map attrName held)
+              holdUntilEnterEnds el (map attrName held)
               pure $ Just { element: el, attrs: ts }
             Nothing -> pure Nothing
           Nothing -> pure Nothing
@@ -663,8 +672,17 @@ foreign import replaceElement :: Element -> Element -> Effect Unit
 -- | earlier draw recorded that are not among them.
 foreign import keepOnlyAttributes :: Element -> Array String -> Effect Unit
 
--- | Add to the record of attributes HATS has set, removing nothing.
+-- | Add to the record of attributes HATS has set, removing nothing. A name
+-- | noted here is no longer an entering element's to take away at the end of
+-- | its enter (an exit phase that names it keeps it).
 foreign import noteAttributes :: Element -> Array String -> Effect Unit
+
+-- | Mark attributes of an entering element as its enter phase's alone:
+-- | `tickTransitions` removes them when the element's enter transitions
+-- | end, unless a later draw has named them (any draw of the element
+-- | through `keepOnlyAttributes` takes over the decision, and
+-- | `noteAttributes` takes the names it notes).
+foreign import holdUntilEnterEnds :: Element -> Array String -> Effect Unit
 
 attrName :: Attr -> String
 attrName = case _ of

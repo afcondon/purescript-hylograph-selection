@@ -105,6 +105,18 @@ try {
   expect('update from "" to 30: set at once', await run('updateBetween', '', '30'), ['30', '30', '30']);
   expect('update from 1 0 to 30: set at once', await run('updateBetween', '1 0', '30'), ['30', '30', '30']);
   expect('update from 10 to Infinity: set at once', await run('updateBetween', '10', 'Infinity'), ['Infinity', 'Infinity', 'Infinity']);
+  // An attribute only the enter phase names is gone when the enter is over.
+  const entering = (attributes) => [['svg', [], [dot(attributes)]]];
+  expect('an enter-only attribute: at once, half way, at the end', await run('enterOnlyAttribute', 100),
+    [entering(['opacity=0.0', 'r=0.0']), entering(['opacity=0.0', 'r=2.0']), entering(['r=4.0'])]);
+  expect('an enter-only attribute, the phase without a transition', await run('enterOnlyAttribute', null),
+    [entering(['r=4.0']), entering(['r=4.0']), entering(['r=4.0'])]);
+  expect('an enter-only attribute where nothing moves', await run('enterOnlyAttributeNothingMoves'),
+    [entering(['fill=red']), entering(['fill=red'])]);
+  expect('an enter-only attribute the next template names: kept after the enter, removed by the draw after', await run('enterOnlyAttributeThenNamed'),
+    [entering(['opacity=0.5', 'r=4.0']), entering(['r=4.0'])]);
+  expect('an enter-only attribute, redrawn mid-enter without it', await run('enterOnlyAttributeThenRedrawn'),
+    [entering(['r=4.0']), entering(['r=4.0'])]);
   if (errors.length) { console.log(`FAIL the page threw: ${errors.join(' | ')}`); failed++; }
 } finally {
   await browser.close();

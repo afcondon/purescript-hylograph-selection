@@ -52,6 +52,8 @@ import Web.DOM.Element (Element)
 -- Foreign imports for DOM operations
 foreign import setAttribute :: Element -> String -> String -> Effect Unit
 foreign import removeElement :: Element -> Effect Unit
+-- | Remove the attributes only an element's enter phase named.
+foreign import endEnterPhase :: Element -> Effect Unit
 
 -- =============================================================================
 -- Types
@@ -101,6 +103,8 @@ tickTransitions deltaMs (HATSTransitions ts) = do
   -- Tick and apply entering transitions
   entering' <- traverse (tickElement deltaMs) ts.entering
   let activeEntering = filter (not <<< elementComplete) entering'
+  -- An element whose enter is over loses what only its enter phase named.
+  _ <- traverse (\et -> endEnterPhase et.element) (filter elementComplete entering')
 
   -- Tick and apply updating transitions
   updating' <- traverse (tickElement deltaMs) ts.updating

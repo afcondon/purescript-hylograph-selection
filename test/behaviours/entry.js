@@ -386,4 +386,55 @@ window.scenarios = {
     tickOnce(result, 50);
     return document.querySelector('circle').getAttribute('cx');
   },
+
+  // An enter phase that names an attribute (opacity) the template does
+  // not: drawn just after the render, half way, and at the end.
+  enterOnlyAttribute(milliseconds) {
+    fresh();
+    const gup = { enter: phase([HATS.staticNum('opacity')(0), HATS.staticNum('r')(0)], milliseconds), update: noPhase, exit: noPhase };
+    const result = render(dots(['a'], [HATS.staticNum('r')(4)], gup));
+    const atOnce = drawn();
+    tickOnce(result, 50);
+    const halfway = drawn();
+    tickToTheEnd(result);
+    return [atOnce, halfway, drawn()];
+  },
+
+  // The same where nothing in the phase moves (a colour only): there is
+  // nothing to wait for, so the enter-only attribute never stays.
+  enterOnlyAttributeNothingMoves() {
+    fresh();
+    const gup = { enter: phase([HATS.staticNum('opacity')(0), HATS.staticStr('fill')('white')], 100), update: noPhase, exit: noPhase };
+    const result = render(dots(['a'], [HATS.staticStr('fill')('red')], gup));
+    const atOnce = drawn();
+    tickToTheEnd(result);
+    return [atOnce, drawn()];
+  },
+
+  // Redrawn half way through the enter, by a template that now names the
+  // enter-only attribute: the end of the enter must not take it away.
+  enterOnlyAttributeThenNamed() {
+    fresh();
+    const gup = { enter: phase([HATS.staticNum('opacity')(0), HATS.staticNum('r')(0)], 100), update: noPhase, exit: noPhase };
+    const entered = render(dots(['a'], [HATS.staticNum('r')(4)], gup));
+    tickOnce(entered, 50);
+    render(dots(['a'], [HATS.staticNum('r')(4), HATS.staticNum('opacity')(0.5)], gup));
+    tickToTheEnd(entered);
+    const afterEnter = drawn();
+    render(dots(['a'], [HATS.staticNum('r')(4)], gup));
+    return [afterEnter, drawn()];
+  },
+
+  // Redrawn half way through the enter, by a template that does not name
+  // it: it goes with that redraw.
+  enterOnlyAttributeThenRedrawn() {
+    fresh();
+    const gup = { enter: phase([HATS.staticNum('opacity')(0), HATS.staticNum('r')(0)], 100), update: noPhase, exit: noPhase };
+    const entered = render(dots(['a'], [HATS.staticNum('r')(4)], gup));
+    tickOnce(entered, 50);
+    render(dots(['a'], [HATS.staticNum('r')(4)], gup));
+    const atRedraw = drawn();
+    tickToTheEnd(entered);
+    return [atRedraw, drawn()];
+  },
 };
