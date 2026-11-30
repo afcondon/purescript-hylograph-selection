@@ -18,6 +18,8 @@ import Test.Assert (assert')
 
 -- Scale imports — test the Pure implementation
 import Hylograph.Scale.Pure (linear, pow, sqrt, domain, range, applyScale, invert, ticks, clamp, nice, exponent, andThen, contramap, map)
+import Data.Array.NonEmpty as NonEmptyArray
+import Hylograph.Scale.Interpolation (Stop(..), interpolateRgb, piecewise)
 import Hylograph.Scale.FP (sample, sampleRange, tickPositions, niceModifier, clampModifier, combineModifiers, normalize, scaleExtent, scaleMidpoint, scaleInRange)
 
 -- =============================================================================
@@ -35,6 +37,7 @@ runTests = do
   testPowerScales
   testScaleCombinators
   testScaleFP
+  testPiecewise
 
 -- | Test: Linear scale basic operations
 testLinearScale :: Effect Unit
@@ -264,3 +267,42 @@ testScaleFP = do
   log "    combineModifiers [nice, clamp] applied"
 
   log "  ✓ Scale FP module works correctly"
+
+-- | Test: a scale from a domain with several stops to colours (d3's
+-- | `scaleLinear().domain([0, 60, 80, 100, 130]).range([...colours])`)
+testPiecewise :: Effect Unit
+testPiecewise = do
+  log "\n  Piecewise (several stops):"
+  let
+    stops = NonEmptyArray.cons' (Stop { at: 0.0, value: "#cfd4da" })
+      [ Stop { at: 60.0, value: "#7c8794" }
+      , Stop { at: 80.0, value: "#e3a21a" }
+      , Stop { at: 100.0, value: "#d1352b" }
+      , Stop { at: 130.0, value: "#6e0f0f" }
+      ]
+    loading = piecewise interpolateRgb stops
+    expect label actual expected = do
+      assert' (label <> ": expected " <> expected <> ", got " <> actual) (actual == expected)
+      log $ "    " <> label <> " → " <> actual
+  expect "at the first stop" (loading 0.0) "#cfd4da"
+  expect "at an inner stop" (loading 100.0) "#d1352b"
+  expect "half way between 60 and 80" (loading 70.0) (interpolateRgb "#7c8794" "#e3a21a" 0.5)
+  expect "a quarter of the way from 100 to 130" (loading 107.5) (interpolateRgb "#d1352b" "#6e0f0f" 0.25)
+  expect "below the domain (clamped)" (loading (-5.0)) "#cfd4da"
+  expect "above the domain (clamped)" (loading 500.0) "#6e0f0f"
+
+  let unsorted = piecewise interpolateRgb (NonEmptyArray.reverse stops)
+  expect "stops given out of order" (unsorted 70.0) (loading 70.0)
+
+  let
+    stepped = piecewise interpolateRgb $ NonEmptyArray.cons' (Stop { at: 0.0, value: "#000000" })
+      [ Stop { at: 50.0, value: "#000000" }, Stop { at: 50.0, value: "#ffffff" }, Stop { at: 100.0, value: "#ffffff" } ]
+  expect "two stops at one place: just below" (stepped 49.9) "#000000"
+  expect "two stops at one place: at it" (stepped 50.0) "#ffffff"
+
+  let single = piecewise interpolateRgb (NonEmptyArray.singleton (Stop { at: 3.0, value: "#123456" }))
+  expect "one stop" (single 99.0) "#123456"
+
+  let numbers = piecewise (\a b t -> a + (b - a) * t) (NonEmptyArray.cons' (Stop { at: 0.0, value: 0.0 }) [ Stop { at: 10.0, value: 100.0 }, Stop { at: 20.0, value: 0.0 } ])
+  assert' "numbers: 15 → 50" (numbers 15.0 == 50.0)
+  log "  ✓ Piecewise scales work correctly"

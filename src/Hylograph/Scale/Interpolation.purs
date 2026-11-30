@@ -6,9 +6,16 @@ module Hylograph.Scale.Interpolation
   ( interpolateRgb
   , interpolateHsl
   , interpolateNumber
+  , Stop(..)
+  , piecewise
   ) where
 
 import Prelude
+
+import Data.Array as Array
+import Data.Array.NonEmpty (NonEmptyArray)
+import Data.Array.NonEmpty as NonEmptyArray
+import Data.Maybe (Maybe(..))
 
 import Data.Int as Int
 import Data.Maybe (fromMaybe)
@@ -72,6 +79,42 @@ interpolateHsl a b =
         rgb = hslToRgb { h: if h < 0.0 then h + 360.0 else if h >= 360.0 then h - 360.0 else h, s, l }
       in
         toHex rgb.r rgb.g rgb.b
+
+-- | A value pinned at a position in a scale's domain.
+newtype Stop a = Stop { at :: Number, value :: a }
+
+-- | A scale from a domain with several stops: between two neighbouring stops
+-- | the value is interpolated with the given interpolator; outside the first
+-- | and last stop it is clamped to their values. The counterpart of d3's
+-- | `scaleLinear().domain([...]).range([...])` with more than two stops
+-- | (not of d3's `piecewise`, which spaces its values evenly).
+-- |
+-- | ```purescript
+-- | loading = piecewise interpolateRgb $ NonEmptyArray.cons' (Stop { at: 0.0, value: "#cfd4da" })
+-- |   [ Stop { at: 80.0, value: "#e3a21a" }, Stop { at: 100.0, value: "#d1352b" } ]
+-- | loading 90.0  -- half way from amber to red
+-- | ```
+-- |
+-- | The stops may be given in any order; they are sorted by position (stable,
+-- | so two stops at one position make a step: at that position and above, the
+-- | later one). A `NaN` input gives the last stop's value.
+piecewise :: forall a. (a -> a -> (Number -> a)) -> NonEmptyArray (Stop a) -> Number -> a
+piecewise interpolate stops =
+  let
+    sorted = NonEmptyArray.sortWith (\(Stop stop) -> stop.at) stops
+    first = (\(Stop stop) -> stop.value) (NonEmptyArray.head sorted)
+    final = (\(Stop stop) -> stop.value) (NonEmptyArray.last sorted)
+    segments = Array.zipWith segment (NonEmptyArray.toArray sorted) (NonEmptyArray.tail sorted)
+    segment (Stop lower) (Stop upper) =
+      { upper: upper.at
+      , valueAt: \x -> interpolate lower.value upper.value ((x - lower.at) / (upper.at - lower.at))
+      }
+  in
+    \x ->
+      if x < (\(Stop stop) -> stop.at) (NonEmptyArray.head sorted) then first
+      else case Array.find (\{ upper } -> x < upper) segments of
+        Just { valueAt } -> valueAt x
+        Nothing -> final
 
 -- ============================================================================
 -- INTERNAL: Color parsing and conversion

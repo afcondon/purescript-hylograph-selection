@@ -81,6 +81,8 @@ import Hylograph.Scale.Interpolation
   ( interpolateRgb
   , interpolateHsl
   , interpolateNumber
+  , Stop(..)
+  , piecewise
   ) as Interpolation
 
 -- Re-export sequential, diverging, and cyclical color interpolators
