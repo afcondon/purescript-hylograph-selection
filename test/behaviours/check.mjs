@@ -73,6 +73,17 @@ try {
     [['svg', [], [['circle', ['r=9.0'], '']]]],
     [['svg', [], [['circle', ['data-hats-fold=dots', 'data-hats-key=a', 'r=1.0'], ''], ['circle', ['data-hats-fold=dots', 'data-hats-key=b', 'r=1.0'], '']]]],
   ]);
+  const dot = (attributes) => ['circle', ['data-hats-fold=dots', 'data-hats-key=a', ...attributes].sort(), ''];
+  expect('a join update with a transition gives an item a numeric attribute it lacked: at once, then at the end', await run('updateGivesANewNumericAttribute'), [
+    [['svg', [], [dot(['cx=10.0', 'r=2.0'])]]],
+    [['svg', [], [dot(['cx=10.0', 'r=4.0'])]]],
+  ]);
+  expect('a join update from a value that is not a number', await run('updateFromAnUnparseableValue'), [['svg', [], [dot(['cx=10.0'])]]]);
+  expect('a join update still animates a number: half way, at the end', await run('updateStillAnimates'), ['3.0', '4.0']);
+  expect('a join update phase with no transition', await run('updateWithoutATransition'), [['svg', [], [dot(['fill=blue', 'r=4.0'])]]]);
+  expect('a join enter phase that starts from a colour, at the end', await run('enterFromAColour'), [['svg', [], [dot(['fill=red', 'r=5.0'])]]]);
+  expect('a join enter phase with no transition', await run('enterWithoutATransition'), [['svg', [], [dot(['fill=red', 'r=5.0'])]]]);
+  expect('a join exit phase to a numeric attribute the item lacked', await run('exitToANewNumericAttribute'), { cx: '10.0', left: [['svg', [], '']] });
   if (errors.length) { console.log(`FAIL the page threw: ${errors.join(' | ')}`); failed++; }
 } finally {
   await browser.close();

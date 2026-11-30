@@ -193,8 +193,9 @@ rerenderTree doc parent tree = do
               Just phaseSpec -> do
                 -- Create transitions FIRST (reads current values as "from")
                 transitions <- createExitTransitions element phaseSpec exitIdx
-                -- Apply only non-numeric attrs (colors etc. - can't animate anyway)
-                applyNonNumericAttrs element phaseSpec.attrs
+                -- What no transition moves (a colour, an attribute the
+                -- element lacks) is set to its exit value now.
+                setWhatDoesNotMove element transitions phaseSpec.attrs
                 -- An exiting element can come back (its key returns before
                 -- the transition ends): the next template then takes away
                 -- what the exit phase gave it.
@@ -232,8 +233,11 @@ rerenderTree doc parent tree = do
               case spec.gup of
                 Just gupSpec -> case gupSpec.update of
                   Just phaseSpec -> do
-                    applyNonNumericAttrs element templateAttrs
                     transitions <- createUpdateTransitions element templateAttrs phaseSpec updateIdx
+                    -- What no transition moves (a colour, an attribute the
+                    -- element did not have, or every attribute when the
+                    -- phase has no transition) is set to its new value now.
+                    setWhatDoesNotMove element transitions templateAttrs
                     keepOnlyAttributes element (map attrName templateAttrs)
                     -- Clear and rebuild children for UPDATE
                     clearChildren element
@@ -335,6 +339,12 @@ rerenderTree doc parent tree = do
             Just phaseSpec -> do
               ts <- createEnterTransitions el spec.attrs phaseSpec idx
               applyAttrs el phaseSpec.attrs  -- Apply enter phase (starting state)
+              -- A starting value that no transition moves on from (a
+              -- colour, or any value when the phase has no transition) is
+              -- put back to the template's value, or the element would stay
+              -- at its starting state for good.
+              let started = map attrName phaseSpec.attrs
+              setWhatDoesNotMove el ts (Array.filter (\attr -> Array.elem (attrName attr) started) spec.attrs)
               noteAttributes el (map attrName phaseSpec.attrs)
               pure $ Just { element: el, attrs: ts }
             Nothing -> pure Nothing
@@ -404,22 +414,18 @@ rerenderTree doc parent tree = do
     StaticAttr name value -> setAttribute el name value
     ThunkedAttr name thunk -> setAttribute el name (thunk unit)
 
-  applyNonNumericAttrs :: Element -> Array Attr -> Effect Unit
-  applyNonNumericAttrs el attrs = do
-    _ <- traverse (applyIfNonNumeric el) attrs
-    pure unit
-
-  applyIfNonNumeric :: Element -> Attr -> Effect Unit
-  applyIfNonNumeric el = case _ of
-    StaticAttr name value ->
-      case parseNumber value of
-        Just _ -> pure unit  -- Numeric, skip
-        Nothing -> setAttribute el name value
-    ThunkedAttr name thunk ->
-      let value = thunk unit
-      in case parseNumber value of
-        Just _ -> pure unit
-        Nothing -> setAttribute el name value
+  -- Set the attributes that none of these transitions moves to their
+  -- value, at once. A transition is made only between two numbers, so an
+  -- attribute whose value is not one (a colour, a keyword), whose starting
+  -- value is not one (an attribute the element does not yet have), or any
+  -- attribute of a phase with no transition, would otherwise never be set.
+  -- Set at once rather than when the transition ends: D3 likewise sets a
+  -- value it cannot interpolate as soon as the transition starts.
+  setWhatDoesNotMove :: Element -> Array AttrTransition -> Array Attr -> Effect Unit
+  setWhatDoesNotMove el transitions attrs =
+    traverse_ (\attr -> unless (Array.elem (attrName attr) moving) (applyAttr el attr)) attrs
+    where
+    moving = map _.attrName transitions
 
   -- ==========================================================================
   -- Behavior Application (Thunked)

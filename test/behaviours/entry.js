@@ -6,6 +6,8 @@ import * as Tick from '../../output/Hylograph.HATS.InterpreterTick/index.js';
 import * as Element from '../../output/Hylograph.Element.Types/index.js';
 import * as Behavior from '../../output/Hylograph.Behavior.Types/index.js';
 import * as Maybe from '../../output/Data.Maybe/index.js';
+import * as Transitions from '../../output/Hylograph.HATS.Transitions/index.js';
+import * as TransitionTypes from '../../output/Hylograph.Transition.Types/index.js';
 
 const Div = Element.Div.value;
 const Span = Element.Span.value;
@@ -27,6 +29,30 @@ const describe = (el) => {
 const drawn = () => Array.from(document.getElementById('root').children).map(describe);
 const svg = (children) => HATS.elem(Svg)([])(children);
 const enter = (id) => document.getElementById(id).dispatchEvent(new MouseEvent('mouseenter'));
+
+// A join's phases. `over` is a transition of that many milliseconds,
+// linear and without delay; null is a phase with no transition at all.
+const over = (milliseconds) => milliseconds === null ? Maybe.Nothing.value
+  : new Maybe.Just({ duration: milliseconds, delay: Maybe.Nothing.value, staggerDelay: Maybe.Nothing.value, easing: new Maybe.Just(TransitionTypes.Linear.value) });
+const phase = (attrs, milliseconds) => new Maybe.Just({ attrs, transition: over(milliseconds) });
+const noPhase = Maybe.Nothing.value;
+const dots = (keys, template, gup) => svg([HATS.forEachWithGUP('dots')(Circle)(keys)((key) => key)(() => HATS.elem(Circle)(template)([]))(gup)]);
+// Tick a render's transitions, `step` milliseconds at a time, until they end.
+const tickToTheEnd = (result, step = 25) => {
+  if (result.transitions instanceof Maybe.Nothing) return;
+  let state = result.transitions.value0;
+  for (let i = 0; i < 1000; i++) {
+    const ticked = Transitions.tickTransitions(step)(state)();
+    if (!(ticked instanceof Transitions.Running)) return;
+    state = ticked.value0;
+  }
+  throw new Error('the transitions never ended');
+};
+// Tick a render's transitions once, by `milliseconds`.
+const tickOnce = (result, milliseconds) => {
+  if (result.transitions instanceof Maybe.Nothing) return;
+  Transitions.tickTransitions(milliseconds)(result.transitions.value0)();
+};
 
 window.scenarios = {
   // A static element with a click handler, rendered `renders` times, clicked once.
@@ -242,5 +268,84 @@ window.scenarios = {
     const between = drawn();
     render(svg([dots(['a', 'b'])]));
     return [between, drawn()];
+  },
+
+  // A kept join item is given, with an update transition, a numeric
+  // attribute it did not have. There is nothing to move it from, so it is
+  // set: what is drawn just after the render, and when the transition ends.
+  updateGivesANewNumericAttribute() {
+    fresh();
+    const gup = { enter: noPhase, update: phase([], 100), exit: noPhase };
+    render(dots(['a'], [HATS.staticNum('r')(2)], gup));
+    const result = render(dots(['a'], [HATS.staticNum('r')(4), HATS.staticNum('cx')(10)], gup));
+    const atOnce = drawn();
+    tickToTheEnd(result);
+    return [atOnce, drawn()];
+  },
+
+  // The same where the attribute it had is not a number (a keyword): no
+  // transition can be made from it, and the new value is set.
+  updateFromAnUnparseableValue() {
+    fresh();
+    const gup = { enter: noPhase, update: phase([], 100), exit: noPhase };
+    render(dots(['a'], [HATS.staticStr('cx')('auto')], gup));
+    const result = render(dots(['a'], [HATS.staticNum('cx')(10)], gup));
+    tickToTheEnd(result);
+    return drawn();
+  },
+
+  // A numeric attribute that does change is still animated: half way, it
+  // is half way; at the end, it is the new value.
+  updateStillAnimates() {
+    fresh();
+    const gup = { enter: noPhase, update: phase([], 100), exit: noPhase };
+    render(dots(['a'], [HATS.staticNum('r')(2)], gup));
+    const result = render(dots(['a'], [HATS.staticNum('r')(4)], gup));
+    tickOnce(result, 50);
+    const halfway = document.querySelector('circle').getAttribute('r');
+    tickToTheEnd(result);
+    return [halfway, document.querySelector('circle').getAttribute('r')];
+  },
+
+  // An update phase with no transition: the new values are simply drawn.
+  updateWithoutATransition() {
+    fresh();
+    const gup = { enter: noPhase, update: phase([], null), exit: noPhase };
+    render(dots(['a'], [HATS.staticNum('r')(2), HATS.staticStr('fill')('red')], gup));
+    const result = render(dots(['a'], [HATS.staticNum('r')(4), HATS.staticStr('fill')('blue')], gup));
+    tickToTheEnd(result);
+    return drawn();
+  },
+
+  // An enter phase that starts from a colour: colours are not animated, so
+  // the element must not be left at the starting colour.
+  enterFromAColour() {
+    fresh();
+    const gup = { enter: phase([HATS.staticStr('fill')('white'), HATS.staticNum('r')(0)], 100), update: noPhase, exit: noPhase };
+    const result = render(dots(['a'], [HATS.staticStr('fill')('red'), HATS.staticNum('r')(5)], gup));
+    tickToTheEnd(result);
+    return drawn();
+  },
+
+  // An enter phase with no transition: nothing animates the element from
+  // its starting state, so it is drawn as the template says.
+  enterWithoutATransition() {
+    fresh();
+    const gup = { enter: phase([HATS.staticNum('r')(0), HATS.staticStr('fill')('white')], null), update: noPhase, exit: noPhase };
+    const result = render(dots(['a'], [HATS.staticNum('r')(5), HATS.staticStr('fill')('red')], gup));
+    tickToTheEnd(result);
+    return drawn();
+  },
+
+  // An exit phase that moves an element to a numeric attribute it does not
+  // have: it is set (and the element goes when the transition ends).
+  exitToANewNumericAttribute() {
+    fresh();
+    const gup = { enter: noPhase, update: noPhase, exit: phase([HATS.staticNum('cx')(10), HATS.staticNum('r')(0)], 100) };
+    render(dots(['a'], [HATS.staticNum('r')(5)], gup));
+    const result = render(dots([], [HATS.staticNum('r')(5)], gup));
+    const cx = document.querySelector('circle').getAttribute('cx');
+    tickToTheEnd(result);
+    return { cx, left: drawn() };
   },
 };
