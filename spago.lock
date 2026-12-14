@@ -822,7 +822,10 @@
         "zipperarray": "2.0.0"
       }
     },
-    "extra_packages": {}
+    "extra_packages": {
+      "hylograph-graph": "0.3.2",
+      "hylograph-transitions": "0.1.1"
+    }
   },
   "packages": {
     "aff": {
@@ -1318,8 +1321,8 @@
     },
     "hylograph-graph": {
       "type": "registry",
-      "version": "0.3.0",
-      "integrity": "sha256-/0tXvvkDmwJ9VxFprJeE8QZB0Pyv6Aon362lhUWbP/I=",
+      "version": "0.3.2",
+      "integrity": "sha256-j8zZNmuSzYWxPlHaO7DQaqKb0ehNAQK+nDgTuGXw7p4=",
       "dependencies": [
         "arrays",
         "either",
@@ -1338,8 +1341,8 @@
     },
     "hylograph-transitions": {
       "type": "registry",
-      "version": "0.1.0",
-      "integrity": "sha256-4OxA786UfwAbJYVyLKrbtR7Pc+B1chPKvYkmhh5ye04=",
+      "version": "0.1.1",
+      "integrity": "sha256-GBNkHj4E8qPHPwE98esVmDxsiStdr1IUjpvWyX7pEs4=",
       "dependencies": [
         "arrays",
         "control",
