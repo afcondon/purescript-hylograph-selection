@@ -188,6 +188,9 @@ resolveOne :: RenderContext -> Tree -> { scenes :: Array Scene, problems :: Arra
 resolveOne context = case _ of
   Empty -> { scenes: [], problems: [] }
 
+  -- A fragment's trees are drawn where the fragment is.
+  Fragment trees -> resolveChildren context trees
+
   Elem spec ->
     let
       children = resolveChildren (elementContext spec.elemType) spec.children

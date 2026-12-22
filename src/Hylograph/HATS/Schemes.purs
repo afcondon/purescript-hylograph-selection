@@ -72,6 +72,7 @@ english layer level = case layer of
                 <> (if isJust gup.exit then English.indent (level + 2) <> "- Exit: elements transition out then removed\n" else "")
         )
       <> English.indent (level + 1) <> "(Template function defined for creating elements from data)\n"
+  FragmentF trees -> foldMap (_ $ level) trees
   EmptyF ->
     English.indent level <> "(Empty - nothing to render)\n"
 
@@ -90,6 +91,7 @@ type Resolved = { scenes :: Array Scene, problems :: Array Problem }
 resolving :: Algebra TreeF (RenderContext -> Resolved)
 resolving layer context = case layer of
   EmptyF -> { scenes: [], problems: [] }
+  FragmentF trees -> Scene.gather (map (_ $ context) trees)
   ElemF spec ->
     let
       children = Scene.gather (map (_ $ elementContext spec.elemType) spec.children)
@@ -129,6 +131,7 @@ mermaidSize = case _ of
   FoldF fold -> runSomeFoldF fold \spec -> 2 + case Mermaid.getSampleDatum spec.enumerate of
     Just sample -> spec.template sample
     Nothing -> 0
+  FragmentF trees -> sum trees
   EmptyF -> 1
 
 -- | The diagram's lines for one layer, given its parent's number and its
@@ -146,6 +149,7 @@ mermaid layer parent number = case layer of
       <> case Mermaid.getSampleDatum spec.enumerate of
         Just sample -> snd (spec.template sample) (Just (number + 1)) (number + 2)
         Nothing -> ""
+  FragmentF trees -> Array.fold (mapAccumL (\next (Tuple size draw) -> { accum: next + size, value: draw parent next }) number trees).value
   EmptyF -> node "(empty)" "emptyNode"
   where
   node label style = line number label style <> case parent of

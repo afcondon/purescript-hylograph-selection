@@ -58,6 +58,9 @@ describeTree tree level = case tree of
 
       tell $ indent (level + 1) <> "(Template function defined for creating elements from data)\n"
 
+  -- A fragment's trees are described where the fragment is.
+  Fragment trees -> for_ trees \tree' -> describeTree tree' level
+
   Empty ->
     tell $ indent level <> "(Empty - nothing to render)\n"
 

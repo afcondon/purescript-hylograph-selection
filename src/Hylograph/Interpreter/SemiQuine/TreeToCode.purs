@@ -11,7 +11,7 @@ module Hylograph.Interpreter.SemiQuine.TreeToCode
 
 import Prelude
 
-import Data.Array (concat, drop, head, length, mapWithIndex, null, replicate) as Array
+import Data.Array (concat, concatMap, drop, head, length, mapWithIndex, null, replicate) as Array
 import Data.Maybe (Maybe(..), isJust)
 import Data.String (joinWith) as String
 import Hylograph.HATS (Tree(..), Attr(..), Provenance(..), Enumeration(..), runSomeFold)
@@ -72,6 +72,12 @@ treeLines tree indentLevel = case tree of
         , indent (indentLevel + 1) <> ", template: \\d ->" <> gupCode
         ] <> templateCode <>
         [ indent (indentLevel + 1) <> "}" ]
+
+  Fragment trees ->
+    [ indent indentLevel <> "siblings"
+    , indent (indentLevel + 1) <> "["
+    ] <> Array.concatMap (\child -> treeLines child (indentLevel + 2)) trees <>
+    [ indent (indentLevel + 1) <> "]" ]
 
   Empty ->
     [ indent indentLevel <> "empty" ]

@@ -26,7 +26,7 @@
   },
   {
     "name": "appended",
-    "english": "Create a groupThen add 3 child element(s):\n  Create a rectangle  Create a circle  Fold \"none\" over 0 items from array → siblings at same level\n    (Template function defined for creating elements from data)\n",
-    "mermaid": "%%{init: {'theme':'base', 'themeVariables': {'fontFamily':'monospace'}, 'look':'handDrawn', 'flowchart':{'curve':'basis'}}}%%\ngraph TD\n    n0[\"g\"]:::elementNode\n    n1[\"rect\"]:::elementNode\n    n0 --> n1\n    n2[\"circle\"]:::elementNode\n    n0 --> n2\n    n3[\"FOLD 'none' [0 items → siblings]\"]:::foldNode\n    n0 --> n3\n    n4[\"template(datum) →\"]:::templateNode\n    n3 --> n4\n\n    %% Style definitions\n    classDef elementNode fill:#e6f598,stroke:#abdda4,stroke-width:2px\n    classDef foldNode fill:#f46d43,stroke:#d53e4f,stroke-width:2px\n    classDef templateNode fill:#abdda4,stroke:#66c2a5,stroke-width:2px\n    classDef emptyNode fill:#eeeeee,stroke:#999999,stroke-width:1px\n"
+    "english": "Create a rectangleCreate a circleFold \"none\" over 0 items from array → siblings at same level\n  (Template function defined for creating elements from data)\n",
+    "mermaid": "%%{init: {'theme':'base', 'themeVariables': {'fontFamily':'monospace'}, 'look':'handDrawn', 'flowchart':{'curve':'basis'}}}%%\ngraph TD\n    n0[\"rect\"]:::elementNode\n    n1[\"circle\"]:::elementNode\n    n2[\"FOLD 'none' [0 items → siblings]\"]:::foldNode\n    n3[\"template(datum) →\"]:::templateNode\n    n2 --> n3\n\n    %% Style definitions\n    classDef elementNode fill:#e6f598,stroke:#abdda4,stroke-width:2px\n    classDef foldNode fill:#f46d43,stroke:#d53e4f,stroke-width:2px\n    classDef templateNode fill:#abdda4,stroke:#66c2a5,stroke-width:2px\n    classDef emptyNode fill:#eeeeee,stroke:#999999,stroke-width:1px\n"
   }
 ]

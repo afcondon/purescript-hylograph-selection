@@ -58,9 +58,15 @@ newtype Layout = Layout
   , childLayouts :: Array Layout
   }
 
+asGroup :: Array Tree -> Tree
+asGroup trees = Elem { elemType: Group, attrs: [], children: trees, behaviors: [] }
+
 -- | Compute layout for a HATS tree
 computeLayout :: MetaConfig -> Tree -> Layout
 computeLayout cfg = case _ of
+  -- A fragment is drawn in this diagram as the group it used to be.
+  Fragment trees -> computeLayout cfg (asGroup trees)
+
   Empty ->
     Layout { width: 0.0, height: 0.0, childLayouts: [] }
 
@@ -147,6 +153,8 @@ renderTree cfg x y tree layout = renderTreeWithRepetition cfg x y tree layout No
 -- | Internal: render with optional repetition context
 renderTreeWithRepetition :: MetaConfig -> Number -> Number -> Tree -> Layout -> Maybe Int -> Tree
 renderTreeWithRepetition cfg x y tree (Layout layout) mRepetition = case tree of
+  Fragment trees -> renderTreeWithRepetition cfg x y (asGroup trees) (Layout layout) mRepetition
+
   Empty ->
     elem Group [] []
 

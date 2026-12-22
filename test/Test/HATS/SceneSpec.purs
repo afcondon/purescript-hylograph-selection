@@ -163,6 +163,19 @@ runTests = do
       (sameScenes byHand.scenes byScheme.scenes && byHand.problems == byScheme.problems)
       (showScenes byHand.scenes <> "\nas a cata:\n" <> showScenes byScheme.scenes)
   log ("  ✓ " <> show (Array.length seeds) <> " random trees: resolve as a cata gives the same scene and problems")
+  -- `<>` on trees is a lawful monoid, and draws no element of its own.
+  for_ (Array.range 1 100) \seed -> do
+    let tree n = toTree (genElement 2 (seed + n)).value
+    let a = tree 0
+    let b = tree 1000
+    let c = tree 2000
+    let scenes t = showScenes (resolve HTMLContext t).scenes
+    check ("seed " <> show seed <> ": (a <> b) <> c is a <> (b <> c)") (scenes ((a <> b) <> c) == scenes (a <> (b <> c))) ""
+    check ("seed " <> show seed <> ": mempty is the identity of <>") (scenes (mempty <> a) == scenes a && scenes (a <> mempty) == scenes a) ""
+    check ("seed " <> show seed <> ": a <> b draws a's marks then b's, and nothing else")
+      (Array.length (resolve HTMLContext (a <> b)).scenes == Array.length (resolve HTMLContext a).scenes + Array.length (resolve HTMLContext b).scenes)
+      (scenes (a <> b))
+  log "  ✓ 100 random triples: <> is associative, mempty is its identity, and it draws no element of its own"
   for_ seeds \seed -> do
     let a = sceneFrom seed
     let b = sceneFrom (seed + 7919)

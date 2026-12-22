@@ -41,6 +41,7 @@ module Hylograph.HATS
   , fold
   , empty
   , siblings
+  , parts
   -- Convenience combinators
   , forEach
   , forEachP
@@ -122,10 +123,13 @@ data Tree
 
   | MkFold SomeFold
 
+  -- | Several trees side by side, with no element of their own (see `siblings`).
+  | Fragment (Array Tree)
+
   | Empty
 
--- | Semigroup instance: trees combine as the children of one `Group`
--- | (see `siblings`).
+-- | Semigroup instance: trees combine side by side, as a `Fragment`
+-- | (see `siblings`). Lawful: `<>` is associative and `Empty` its identity.
 -- |
 -- | This enables compositional chart building:
 -- | ```purescript
@@ -135,9 +139,7 @@ data Tree
 -- | **Key feature**: linksLayer <> nodesLayer works even when they
 -- | bind different data types internally!
 instance Semigroup Tree where
-  append Empty t = t
-  append t Empty = t
-  append t1 t2 = siblings [t1, t2]
+  append t1 t2 = siblings [ t1, t2 ]
 
 -- | Monoid instance with Empty as identity
 instance Monoid Tree where
@@ -163,6 +165,7 @@ data TreeF r
       , behaviors :: Array ThunkedBehavior
       }
   | FoldF (SomeFoldF r)
+  | FragmentF (Array r)
   | EmptyF
 
 -- | A `FoldSpec` whose template gives an `r`.
@@ -191,18 +194,21 @@ instance Functor TreeF where
   map f = case _ of
     ElemF spec -> ElemF (spec { children = map f spec.children })
     FoldF someFold -> FoldF (map f someFold)
+    FragmentF trees -> FragmentF (map f trees)
     EmptyF -> EmptyF
 
 instance Recursive Tree TreeF where
   project = case _ of
     Elem spec -> ElemF spec
     MkFold someFold -> runSomeFold someFold \spec -> FoldF (mkSomeFoldF spec)
+    Fragment trees -> FragmentF trees
     Empty -> EmptyF
 
 instance Corecursive Tree TreeF where
   embed = case _ of
     ElemF spec -> Elem spec
     FoldF someFold -> runSomeFoldF someFold \spec -> MkFold (mkSomeFold spec)
+    FragmentF trees -> Fragment trees
     EmptyF -> Empty
 
 -- ============================================================================
@@ -364,31 +370,26 @@ fold spec = MkFold (mkSomeFold spec)
 empty :: Tree
 empty = Empty
 
--- | Combine multiple trees under one `Group`. This is what `<>` does: two
--- | trees appended are one SVG `g` holding both (groups made this way are
--- | merged, so `a <> b <> c` is one group of three). A `Group` is an SVG
--- | element, so in HTML put the trees in an element of your own instead.
+-- | Several trees side by side, with no element of their own: where the
+-- | fragment is put, its trees are put, in order. This is what `<>` makes,
+-- | and it is the same in SVG and in HTML.
+-- |
+-- | Fragments within fragments are one fragment, a fragment of one tree is
+-- | that tree, and a fragment of none is `Empty`, so `<>` is associative
+-- | and `Empty` is its identity.
 siblings :: Array Tree -> Tree
-siblings trees =
-  case flatten trees of
-    [] -> Empty
-    [t] -> t
-    ts -> Elem
-      { elemType: Group
-      , attrs: []
-      , children: ts
-      , behaviors: []
-      }
-  where
-  flatten :: Array Tree -> Array Tree
-  flatten = Array.concatMap \t -> case t of
-    Empty -> []
-    Elem e
-      | e.elemType == Group
-      , Array.null e.attrs
-      , Array.null e.behaviors
-      -> flatten e.children
-    _ -> [t]
+siblings trees = case Array.concatMap parts trees of
+  [] -> Empty
+  [ tree ] -> tree
+  several -> Fragment several
+
+-- | The trees a tree stands for where it is put: a fragment's own, none
+-- | for `Empty`, otherwise itself.
+parts :: Tree -> Array Tree
+parts = case _ of
+  Empty -> []
+  Fragment trees -> Array.concatMap parts trees
+  tree -> [ tree ]
 
 -- ============================================================================
 -- Convenience Combinators
@@ -555,6 +556,7 @@ withBehaviors bs = case _ of
   MkFold someFold -> runSomeFold someFold \spec ->
     MkFold $ mkSomeFold spec
       { template = \datum -> withBehaviors bs (spec.template datum) }
+  Fragment trees -> Fragment (map (withBehaviors bs) trees)
   Empty -> Empty
 
 -- ============================================================================

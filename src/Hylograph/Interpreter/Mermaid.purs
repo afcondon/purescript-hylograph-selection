@@ -181,6 +181,14 @@ renderTree tree parentId = case tree of
 
       pure foldId
 
+  -- A fragment's trees hang from the fragment's parent. With no parent to
+  -- answer for them, the first stands for all.
+  Fragment trees -> do
+    ids <- traverse (\child -> renderTree child parentId) trees
+    case head ids of
+      Just first -> pure first
+      Nothing -> addNode "(empty)" "emptyNode"
+
   Empty -> do
     nodeId <- addNode "(empty)" "emptyNode"
     case parentId of

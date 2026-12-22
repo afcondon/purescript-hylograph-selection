@@ -19,6 +19,7 @@ prettyTree = go 0
   where
   go :: Int -> Tree -> String
   go _ Empty = ""
+  go indent (Fragment trees) = foldMap (go indent) trees
 
   go indent (Elem node) =
     let
