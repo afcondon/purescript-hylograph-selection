@@ -10,6 +10,9 @@ module Hylograph.Interpreter.Mermaid
   , formatAttrList
   , renderTree
   , generateStyleDefinitions
+  , showEnumeration
+  , getSampleDatum
+  , themeConfig
   , runMermaidTree
   ) where
 
@@ -212,12 +215,14 @@ generateStyleDefinitions =
   "    classDef templateNode fill:#abdda4,stroke:#66c2a5,stroke-width:2px\n" <>
   "    classDef emptyNode fill:#eeeeee,stroke:#999999,stroke-width:1px\n"
 
+themeConfig :: String
+themeConfig = "%%{init: {'theme':'base', 'themeVariables': {'fontFamily':'monospace'}, 'look':'handDrawn', 'flowchart':{'curve':'basis'}}}%%\n"
+
 -- | Run the Mermaid tree interpreter and generate diagram code
 runMermaidTree :: Tree -> Effect String
 runMermaidTree tree = do
   let (MermaidTreeM state) = renderTree tree Nothing
   Tuple _ finalState <- runStateT state initialState
-  let themeConfig = "%%{init: {'theme':'base', 'themeVariables': {'fontFamily':'monospace'}, 'look':'handDrawn', 'flowchart':{'curve':'basis'}}}%%\n"
   pure $ themeConfig <> "graph TD\n" <> finalState.mermaidCode <> generateStyleDefinitions
   where
     initialState = { nodeCounter: 0, mermaidCode: "" }

@@ -31,7 +31,7 @@ import Hylograph.Behavior.Types (DragConfig(..), ZoomConfig(..), ScaleExtent(..)
 import Hylograph.Behavior.Types (HighlightClass(..)) as HC
 import Hylograph.Element.Types (RenderContext(..))
 import Hylograph.HATS (Tree, ThunkedBehavior(..))
-import Hylograph.HATS.Scene (Backend, Datum, Drawn, Move, Phase(..))
+import Hylograph.HATS.Scene (Backend, Datum, Move, Phase(..))
 import Hylograph.HATS.Scene as Scene
 import Hylograph.HATS.Stage as Stage
 import Hylograph.HATS.Transitions (HATSTransitions(..), ElementTransitions)

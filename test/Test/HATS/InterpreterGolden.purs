@@ -3,7 +3,7 @@
 -- | (phase 2), which must not change what these interpreters say.
 -- |
 -- | `UPDATE_GOLDEN=1 spago test` records the outputs afresh.
-module Test.HATS.InterpreterGolden (runTests) where
+module Test.HATS.InterpreterGolden (runTests, demoTrees) where
 
 import Prelude
 
@@ -17,6 +17,7 @@ import Effect.Console (log)
 import Effect.Exception (throw)
 import Hylograph.HATS (Tree, TraversalOrder(..), elem, empty, forEach, forEachWithGUP, fromTree, staticNum, staticStr, thunkedNum, thunkedStr)
 import Hylograph.HATS (ElementType(..)) as E
+import Hylograph.HATS.Schemes as Schemes
 import Hylograph.Interpreter.English (runEnglish)
 import Hylograph.Interpreter.Mermaid (runMermaidTree)
 
@@ -100,3 +101,9 @@ runTests = do
         when (expected.english /= actual.english) (throw ("English output changed for: " <> actual.name <> "\n" <> actual.english))
         when (expected.mermaid /= actual.mermaid) (throw ("Mermaid output changed for: " <> actual.name <> "\n" <> actual.mermaid))
         log ("  ✓ " <> actual.name)
+  -- The same interpreters written as recursion schemes say the same.
+  for_ demoTrees \{ name, tree } -> do
+    mermaid <- runMermaidTree tree
+    when (Schemes.runEnglish tree /= runEnglish tree) (throw ("English as a cata differs for: " <> name <> "\n" <> Schemes.runEnglish tree))
+    when (Schemes.runMermaid tree /= mermaid) (throw ("Mermaid as a zygo differs for: " <> name <> "\n" <> Schemes.runMermaid tree))
+  log ("  ✓ English as a cata and Mermaid as a zygo agree with them on all " <> show (Array.length demoTrees))

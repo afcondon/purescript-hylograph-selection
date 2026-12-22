@@ -34,6 +34,9 @@ module Hylograph.HATS.Scene
   , describeProblem
   , resolve
   , runEnumeration
+  , gather
+  , itemMark
+  , resolveAttrs
   -- The join
   , Patch
   , ChildPatch(..)
@@ -164,9 +167,13 @@ resolve :: RenderContext -> Tree -> { scenes :: Array Scene, problems :: Array P
 resolve context tree = resolveChildren context [ tree ]
 
 resolveChildren :: RenderContext -> Array Tree -> { scenes :: Array Scene, problems :: Array Problem }
-resolveChildren context trees =
+resolveChildren context trees = gather (map (resolveOne context) trees)
+
+-- | The children of one parent, each resolved, as one list; two joins of
+-- | one name among them are reported.
+gather :: Array { scenes :: Array Scene, problems :: Array Problem } -> { scenes :: Array Scene, problems :: Array Problem }
+gather resolved =
   let
-    resolved = map (resolveOne context) trees
     scenes = Array.concatMap _.scenes resolved
     names = Array.mapMaybe joinName scenes
     shared = Array.nub (Array.difference names (Array.nub names))

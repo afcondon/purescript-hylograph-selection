@@ -22,6 +22,12 @@ module Hylograph.HATS
   , GUPSpec
   , PhaseSpec
   , SomeFold
+    -- * One layer of a tree (for recursion schemes)
+  , TreeF(..)
+  , FoldSpecF
+  , SomeFoldF
+  , mkSomeFoldF
+  , runSomeFoldF
   , FoldSpec
   , mkSomeFold
   , runSomeFold
@@ -75,6 +81,8 @@ module Hylograph.HATS
   , onBrush
   ) where
 
+import Matryoshka.Class.Corecursive (class Corecursive)
+import Matryoshka.Class.Recursive (class Recursive)
 import Prelude
 
 import Data.Array as Array
@@ -134,6 +142,68 @@ instance Semigroup Tree where
 -- | Monoid instance with Empty as identity
 instance Monoid Tree where
   mempty = Empty
+
+-- ============================================================================
+-- One layer of a tree
+-- ============================================================================
+
+-- | One layer of a `Tree`, with `r` wherever a `Tree` was: the base
+-- | functor. An element holds an `r` for each child; a fold holds a
+-- | template that gives an `r` for a datum. `Tree` is its fixed point, and
+-- | the `Recursive` and `Corecursive` instances below say so, which is all
+-- | matryoshka's schemes (`cata`, `para`, `zygo`, `ana`, ...) need.
+-- |
+-- | Mapping over a fold composes with its template and runs nothing, so a
+-- | scheme pays for a template only at the data its algebra asks about.
+data TreeF r
+  = ElemF
+      { elemType :: ElementType
+      , attrs :: Array Attr
+      , children :: Array r
+      , behaviors :: Array ThunkedBehavior
+      }
+  | FoldF (SomeFoldF r)
+  | EmptyF
+
+-- | A `FoldSpec` whose template gives an `r`.
+type FoldSpecF a r =
+  { name :: String
+  , enumerate :: Enumeration a
+  , keyFn :: a -> String
+  , template :: a -> r
+  , gup :: Maybe GUPSpec
+  }
+
+-- | A `FoldSpecF` with its datum type packed away, as `SomeFold` packs a
+-- | `FoldSpec`.
+newtype SomeFoldF r = SomeFoldF (forall x. (forall a. FoldSpecF a r -> x) -> x)
+
+mkSomeFoldF :: forall a r. FoldSpecF a r -> SomeFoldF r
+mkSomeFoldF spec = SomeFoldF (\k -> k spec)
+
+runSomeFoldF :: forall r x. SomeFoldF r -> (forall a. FoldSpecF a r -> x) -> x
+runSomeFoldF (SomeFoldF f) k = f k
+
+instance Functor SomeFoldF where
+  map f someFold = runSomeFoldF someFold \spec -> mkSomeFoldF (spec { template = f <<< spec.template })
+
+instance Functor TreeF where
+  map f = case _ of
+    ElemF spec -> ElemF (spec { children = map f spec.children })
+    FoldF someFold -> FoldF (map f someFold)
+    EmptyF -> EmptyF
+
+instance Recursive Tree TreeF where
+  project = case _ of
+    Elem spec -> ElemF spec
+    MkFold someFold -> runSomeFold someFold \spec -> FoldF (mkSomeFoldF spec)
+    Empty -> EmptyF
+
+instance Corecursive Tree TreeF where
+  embed = case _ of
+    ElemF spec -> Elem spec
+    FoldF someFold -> runSomeFoldF someFold \spec -> MkFold (mkSomeFold spec)
+    EmptyF -> Empty
 
 -- ============================================================================
 -- Existential Fold (CPS encoding)

@@ -51,6 +51,9 @@
               "lists": ">=7.0.0 <8.0.0"
             },
             {
+              "matryoshka": ">=1.0.0 <2.0.0"
+            },
+            {
               "maybe": ">=6.0.0 <7.0.0"
             },
             {
@@ -1106,6 +1109,19 @@
         "unsafe-coerce"
       ]
     },
+    "fixed-points": {
+      "type": "registry",
+      "version": "7.0.0",
+      "integrity": "sha256-Mj1281KvhL/l8GKKL0ZSdOUunz7J0/xn7O5yQgTKBpc=",
+      "dependencies": [
+        "control",
+        "exists",
+        "newtype",
+        "prelude",
+        "transformers",
+        "tuples"
+      ]
+    },
     "foldable-traversable": {
       "type": "registry",
       "version": "6.0.1",
@@ -1482,6 +1498,27 @@
         "tailrec",
         "tuples",
         "unfoldable"
+      ]
+    },
+    "matryoshka": {
+      "type": "registry",
+      "version": "1.0.0",
+      "integrity": "sha256-vnLqowk7gEb2vMvxMmeIinID47JuEBqp6wsKyYBvIGY=",
+      "dependencies": [
+        "bifunctors",
+        "control",
+        "distributive",
+        "either",
+        "fixed-points",
+        "foldable-traversable",
+        "free",
+        "identity",
+        "lists",
+        "newtype",
+        "prelude",
+        "profunctor",
+        "transformers",
+        "tuples"
       ]
     },
     "maybe": {

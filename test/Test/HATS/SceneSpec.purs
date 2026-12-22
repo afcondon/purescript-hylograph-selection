@@ -13,7 +13,7 @@
 -- | The scenes are resolved from random trees: static marks, folds with and
 -- | without phases, folds inside fold items, keys that come, go and move,
 -- | and items whose kind changes.
-module Test.HATS.SceneSpec (runTests) where
+module Test.HATS.SceneSpec (runTests, toTree, genElement, Shape, Gen) where
 
 import Prelude
 
@@ -30,6 +30,7 @@ import Hylograph.Element.Types (ElementType(..), RenderContext(..))
 import Hylograph.HATS (GUPSpec, Tree, elem, forEach, forEachWithGUP, staticStr)
 import Hylograph.HATS.Scene (ChildPatch(..), ItemPatch(..), Scene, diff, patch, patchSize, resolve, sameScenes, settle, showScenes)
 import Hylograph.HATS.Scene as Scene
+import Hylograph.HATS.Schemes as Schemes
 
 -- ============================================================================
 -- Random trees, from a seed
@@ -152,6 +153,16 @@ check what ok detail = unless ok (throw (what <> "\n" <> detail))
 runTests :: Effect Unit
 runTests = do
   let seeds = Array.range 1 400
+  -- Resolve written as a catamorphism gives the scene and the problems
+  -- that the hand-written resolve gives.
+  for_ seeds \seed -> do
+    let tree = toTree (genElement 3 seed).value
+    let byHand = resolve SVGContext tree
+    let byScheme = Schemes.resolve SVGContext tree
+    check ("seed " <> show seed <> ": resolve as a cata gives the same scene")
+      (sameScenes byHand.scenes byScheme.scenes && byHand.problems == byScheme.problems)
+      (showScenes byHand.scenes <> "\nas a cata:\n" <> showScenes byScheme.scenes)
+  log ("  ✓ " <> show (Array.length seeds) <> " random trees: resolve as a cata gives the same scene and problems")
   for_ seeds \seed -> do
     let a = sceneFrom seed
     let b = sceneFrom (seed + 7919)

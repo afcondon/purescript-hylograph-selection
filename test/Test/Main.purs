@@ -15,6 +15,7 @@ import Test.Expr.TreeExample as TreeExample
 import Test.Expr.UpdatePatternExample as UpdatePatternExample
 import Test.Scale.ScaleSpec as ScaleSpec
 import Test.HATS.MeasureSpec as MeasureSpec
+import Test.HATS.CullingSpec as CullingSpec
 import Test.HATS.InterpreterGolden as InterpreterGolden
 import Test.HATS.SceneSpec as SceneSpec
 import Test.Scale.LinearGolden as LinearGolden
@@ -46,6 +47,9 @@ main = do
 
   log "\n=== HATS interpreter goldens (English, Mermaid) ==="
   InterpreterGolden.runTests
+
+  log "\n=== One treemap, by hylo and by elgot (the exhibit's first pair) ==="
+  CullingSpec.runTests
 
   log "\n=== Linear Golden Tests (D3 compatibility) ==="
   LinearGolden.runTests

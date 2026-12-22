@@ -44,14 +44,12 @@ import Prelude
 
 import Data.Array (filter, filterA, null, zipWith)
 import Data.Foldable (all)
-import Data.Maybe (Maybe(..), fromMaybe)
-import Data.Newtype (unwrap)
-import Data.Time.Duration (Milliseconds(..))
+import Data.Maybe (Maybe(..))
 import Data.Traversable (traverse, traverse_)
 import Hylograph.HATS.Stage as Stage
 import Effect (Effect)
 import Hylograph.Transition.Types (Easing(..)) as HATS
-import Hylograph.Transition.Tick (Progress, lerp)
+import Hylograph.Transition.Tick (lerp)
 import Hylograph.Transition.Tick as Tick
 import Data.Tuple (Tuple(..))
 import Hylograph.HATS.Scene (Move, Phase(..))
