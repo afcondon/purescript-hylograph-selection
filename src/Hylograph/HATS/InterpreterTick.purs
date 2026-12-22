@@ -34,7 +34,8 @@ import Hylograph.HATS (Tree, ThunkedBehavior(..))
 import Hylograph.HATS.Scene (Backend, Datum, Drawn, Move, Phase(..))
 import Hylograph.HATS.Scene as Scene
 import Hylograph.HATS.Stage as Stage
-import Hylograph.HATS.Transitions (HATSTransitions(..), ElementTransitions, toTickEasing)
+import Hylograph.HATS.Transitions (HATSTransitions(..), ElementTransitions)
+import Hylograph.HATS.Transitions as Transitions
 import Hylograph.Interaction.Coordinated (InteractionState, InteractionTrigger(..), BoundingBox)
 import Hylograph.Interaction.Coordinated (InteractionState(..)) as IS
 import Hylograph.Internal.Element.Operations (createElementWithNS)
@@ -138,38 +139,11 @@ domBackend doc moving =
   where
   beginMoves :: Element -> Phase -> Array Move -> Scene.Attrs -> Effect Unit
   beginMoves element phase moves held = do
-    begun <- Stage.beginMoves element (phaseNumber phase)
-      (map (\move -> { name: move.name, fromText: move.fromText }) moves)
-      (map (\(Tuple name value) -> { name, value }) held)
-    let
-      transitions =
-        { element
-        , phase: begun.phase
-        , attrs: Array.zipWith
-            ( \move number ->
-                { attrName: move.name
-                , from: move.from
-                , to: move.to
-                , unit: move.unit
-                , elapsed: 0.0
-                , duration: move.duration
-                , delay: move.delay
-                , easing: toTickEasing move.easing
-                , number
-                }
-            )
-            moves
-            begun.numbers
-        }
+    transitions <- Transitions.beginMoves element phase moves held
     case phase of
       Entering -> putInBag moving.entering transitions
       Updating -> putInBag moving.updating transitions
       Exiting -> putInBag moving.exiting transitions
-
-  phaseNumber = case _ of
-    Entering -> 0
-    Updating -> 1
-    Exiting -> 2
 
 -- ==========================================================================
 -- Behavior Application (Thunked)

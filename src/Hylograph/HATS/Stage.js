@@ -44,8 +44,12 @@ const noteOf = (el) => {
   return note;
 };
 
+// A handle that is not a DOM element (a canvas's mark) says how it is
+// written to: hatsWrite, hatsErase, hatsDiscard.
 function writeAttribute(el, name, value) {
-  if (name === 'textContent') {
+  if (el.hatsWrite) {
+    el.hatsWrite(name, value);
+  } else if (name === 'textContent') {
     el.textContent = value;
   } else if (name.startsWith('xlink:')) {
     el.setAttributeNS('http://www.w3.org/1999/xlink', name, value);
@@ -57,7 +61,9 @@ function writeAttribute(el, name, value) {
 }
 
 function eraseAttribute(el, name) {
-  if (name === 'textContent') {
+  if (el.hatsErase) {
+    el.hatsErase(name);
+  } else if (name === 'textContent') {
     for (const node of Array.from(el.childNodes)) if (node.nodeType === 3) el.removeChild(node);
   } else if (name.startsWith('xlink:')) {
     el.removeAttributeNS('http://www.w3.org/1999/xlink', name.slice(6));
@@ -165,7 +171,8 @@ export const endExit = (el) => (phase) => () => {
   if (!note || note.phase !== phase) return;
   note.gone = true;
   happenings += 1;
-  if (el.parentNode) el.parentNode.removeChild(el);
+  if (el.hatsDiscard) el.hatsDiscard();
+  else if (el.parentNode) el.parentNode.removeChild(el);
 };
 
 // An item is kept: an exit that was under way no longer removes it.

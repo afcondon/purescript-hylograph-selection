@@ -28,6 +28,11 @@ module Hylograph.HATS.Transitions
   , ElementTransitions
   , AttrTransition
   , TransitionResult(..)
+    -- * Any render target
+  , ElementTransitionsOf
+  , MovingOf
+  , beginMoves
+  , tickMoving
     -- * Tick function
   , tickTransitions
   , isComplete
@@ -37,7 +42,7 @@ module Hylograph.HATS.Transitions
 
 import Prelude
 
-import Data.Array (filter, filterA, null)
+import Data.Array (filter, filterA, null, zipWith)
 import Data.Foldable (all)
 import Data.Maybe (Maybe(..), fromMaybe)
 import Data.Newtype (unwrap)
@@ -48,6 +53,9 @@ import Effect (Effect)
 import Hylograph.Transition.Types (Easing(..)) as HATS
 import Hylograph.Transition.Tick (Progress, lerp)
 import Hylograph.Transition.Tick as Tick
+import Data.Tuple (Tuple(..))
+import Hylograph.HATS.Scene (Move, Phase(..))
+import Unsafe.Coerce (unsafeCoerce)
 import Web.DOM.Element (Element)
 
 
@@ -70,20 +78,28 @@ type AttrTransition =
   }
 
 -- | All transitions for one element
-type ElementTransitions =
-  { element :: Element
+type ElementTransitions = ElementTransitionsOf Element
+
+-- | The same for any render target's handles (`Hylograph.HATS.Scene`'s
+-- | `Backend h`): a canvas ticks its marks exactly as the DOM ticks its
+-- | elements.
+type ElementTransitionsOf h =
+  { element :: h
   , phase :: Int           -- Which enter or exit of the element this is
   , attrs :: Array AttrTransition
+  }
+
+-- | Everything moving on one target, by phase.
+type MovingOf h =
+  { entering :: Array (ElementTransitionsOf h)
+  , updating :: Array (ElementTransitionsOf h)
+  , exiting :: Array (ElementTransitionsOf h)
   }
 
 -- | All active HATS transitions
 -- | Entering/updating elements just need attr updates
 -- | Exiting elements need to be removed when complete
-newtype HATSTransitions = HATSTransitions
-  { entering :: Array ElementTransitions
-  , updating :: Array ElementTransitions
-  , exiting :: Array ElementTransitions
-  }
+newtype HATSTransitions = HATSTransitions (MovingOf Element)
 
 -- | Result of ticking transitions
 data TransitionResult
@@ -98,12 +114,20 @@ data TransitionResult
 -- |
 -- | Returns Running with updated state, or Complete when all finished.
 tickTransitions :: Number -> HATSTransitions -> Effect TransitionResult
-tickTransitions deltaMs (HATSTransitions ts) = do
+tickTransitions deltaMs (HATSTransitions ts) =
+  tickMoving deltaMs ts <#> case _ of
+    Nothing -> Complete
+    Just still -> Running (HATSTransitions still)
+
+-- | Advance everything moving on a target by deltaMs and write where each
+-- | attribute has got to. `Nothing` when it has all arrived.
+tickMoving :: forall h. Number -> MovingOf h -> Effect (Maybe (MovingOf h))
+tickMoving deltaMs ts = do
   -- Tick and apply entering transitions
   entering' <- traverse (tickElement deltaMs) ts.entering
   let activeEntering = filter (not <<< elementComplete) entering'
   -- An element whose enter is over loses what only its enter phase named.
-  traverse_ (\et -> Stage.endEnter et.element) (filter elementComplete entering')
+  traverse_ (\et -> Stage.endEnter (asElement et.element)) (filter elementComplete entering')
 
   -- Tick and apply updating transitions
   updating' <- traverse (tickElement deltaMs) ts.updating
@@ -114,18 +138,50 @@ tickTransitions deltaMs (HATSTransitions ts) = do
   let completedExits = filter elementComplete exiting'
   let activeExiting = filter (not <<< elementComplete) exiting'
 
-  -- Remove completed exit elements from DOM
+  -- Remove completed exit elements
   -- (unless the element has been kept since: its key came back)
-  traverse_ (\et -> Stage.endExit et.element et.phase) completedExits
+  traverse_ (\et -> Stage.endExit (asElement et.element) et.phase) completedExits
 
-  -- Check if all done
-  if null activeEntering && null activeUpdating && null activeExiting
-    then pure Complete
-    else pure $ Running $ HATSTransitions
-      { entering: activeEntering
-      , updating: activeUpdating
-      , exiting: activeExiting
-      }
+  pure
+    if null activeEntering && null activeUpdating && null activeExiting then Nothing
+    else Just { entering: activeEntering, updating: activeUpdating, exiting: activeExiting }
+
+-- | The stage's tables take any handle: one that is not a DOM element
+-- | says how it is written to (see Stage's foreign module).
+asElement :: forall h. h -> Element
+asElement = unsafeCoerce
+
+-- | Begin these moves on a mark, and give them as something to tick.
+-- | `held` are the attributes an entering mark holds until its moves end.
+beginMoves :: forall h. h -> Phase -> Array Move -> Array (Tuple String String) -> Effect (ElementTransitionsOf h)
+beginMoves element phase moves held = do
+  begun <- Stage.beginMoves (asElement element)
+    ( case phase of
+        Entering -> 0
+        Updating -> 1
+        Exiting -> 2
+    )
+    (map (\move -> { name: move.name, fromText: move.fromText }) moves)
+    (map (\(Tuple name value) -> { name, value }) held)
+  pure
+    { element
+    , phase: begun.phase
+    , attrs: zipWith
+        ( \move number ->
+            { attrName: move.name
+            , from: move.from
+            , to: move.to
+            , unit: move.unit
+            , elapsed: 0.0
+            , duration: move.duration
+            , delay: move.delay
+            , easing: toTickEasing move.easing
+            , number
+            }
+        )
+        moves
+        begun.numbers
+    }
 
 -- | Check if all transitions are complete (without ticking)
 isComplete :: HATSTransitions -> Boolean
@@ -139,15 +195,15 @@ isComplete (HATSTransitions ts) =
 -- =============================================================================
 
 -- | Tick all attributes on an element and apply current values
-tickElement :: Number -> ElementTransitions -> Effect ElementTransitions
+tickElement :: forall h. Number -> ElementTransitionsOf h -> Effect (ElementTransitionsOf h)
 tickElement deltaMs et = do
   -- Tick each attribute
   let ticked = map (tickAttr deltaMs) et.attrs
   -- Write where each has got to. A move that a later draw (or move) of
   -- the attribute has superseded writes nothing and is dropped.
-  inCharge <- filterA (applyAttr et.element) ticked
+  inCharge <- filterA (applyAttr (asElement et.element)) ticked
   -- A move that has arrived is over.
-  traverse_ (\attr -> Stage.endMove et.element attr.attrName attr.number) (filter attrComplete inCharge)
+  traverse_ (\attr -> Stage.endMove (asElement et.element) attr.attrName attr.number) (filter attrComplete inCharge)
   pure et { attrs = filter (not <<< attrComplete) inCharge }
 
 -- | Tick a single attribute transition
@@ -176,7 +232,7 @@ currentAttrValue attr =
     lerp attr.from attr.to easedProgress
 
 -- | Check if an element's transitions are all complete
-elementComplete :: ElementTransitions -> Boolean
+elementComplete :: forall h. ElementTransitionsOf h -> Boolean
 elementComplete et = all attrComplete et.attrs
 
 -- | Check if a single attribute transition is complete
