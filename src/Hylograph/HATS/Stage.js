@@ -194,3 +194,9 @@ export const currentOf = (el) => () => {
   if (note.control !== undefined && el.value !== note.control) values.push({ name: 'value', value: el.value });
   return { values, gone: note.gone };
 };
+
+// The datum of the fold item an element was drawn for. Kept here, for the
+// drag behaviour that moves a simulation's node; nothing is put on the
+// element.
+export const keepDatum = (el) => (datum) => () => { noteOf(el).datum = datum; };
+export const datumOf = (el) => { const note = notes.get(el); return note ? note.datum : undefined; };

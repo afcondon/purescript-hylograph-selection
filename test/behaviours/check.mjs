@@ -155,6 +155,9 @@ try {
     drawn: 1000, firstKeys: ['new', 'k0', 'k1'], lastKey: 'k998',
   });
   expect('a lazy item that leaves and returns', await run('lazyItemReturns'), { whileLeaving: '2.0', r: '4.0', drawn: 2 });
+  // Hylograph 2.0: no datum on the element.
+  expect('a simulation drag on an item whose datum was replaced by a redraw', await run('simulationDrag'),
+    { pinnedAtStart: [20, 20], whileDragging: ['number', 'number', true], released: [null, null], firstUntouched: [null, null], reheated: true, onTheElement: false });
   if (errors.length) { console.log(`FAIL the page threw: ${errors.join(' | ')}`); failed++; }
 } finally {
   await browser.close();

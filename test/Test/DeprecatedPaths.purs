@@ -18,7 +18,7 @@ module Test.DeprecatedPaths where
 import Prelude
 
 import Hylograph.Internal.Attribute (Attribute, AttributeName, AttributeValue, AttrSource, AnimatedValue, EasingType, defaultAnimationConfig)
-import Hylograph.Internal.Behavior.Types (Behavior, DragConfig, ZoomConfig, ScaleExtent, HighlightClass, TooltipTrigger, defaultDrag, defaultZoom)
+import Hylograph.Internal.Behavior.Types (DragConfig, ZoomConfig, ScaleExtent, HighlightClass, TooltipTrigger, defaultDrag, defaultZoom)
 import Hylograph.Internal.Element.Types (ElementType(..), RenderContext, elementContext)
 import Hylograph.Internal.Transition.Types (TransitionConfig, Easing, transitionWith, defaultTransition)
 import Hylograph.Internal.Types (Datum_, Index_, D3Selection_, D3Simulation_, PointXY, Selector)
@@ -70,9 +70,6 @@ animatedValuesAgree = identity
 easingTypesAgree :: EasingType -> A.EasingType
 easingTypesAgree = identity
 
--- `Behavior` is parameterised over the datum type.
-behavioursAgree :: Behavior Datum_ -> B.Behavior F.Datum_
-behavioursAgree = identity
 
 dragConfigsAgree :: DragConfig -> B.DragConfig
 dragConfigsAgree = identity

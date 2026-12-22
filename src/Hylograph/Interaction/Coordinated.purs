@@ -1,41 +1,10 @@
--- | Unified Coordinated Interaction Framework
+-- | The vocabulary of coordinated interaction: what can happen (a hover, a
+-- | brush, a selection, a focus) and how an element answers it.
 -- |
--- | This module provides a unified approach to coordinated interactions across
--- | multiple visualization components. It extends the existing CoordinatedHighlight
--- | pattern to support:
--- |
--- | - **Hover**: Highlight related elements across views (existing pattern)
--- | - **Brush**: Select elements within a region
--- | - **Selection**: Discrete set of selected items
--- | - **Focus**: Single focused item (e.g., clicked node)
--- |
--- | ## Design Principles
--- |
--- | 1. **Declarative**: Components declare how they respond to interactions
--- | 2. **Composable**: Multiple interaction types can coexist
--- | 3. **Framework-agnostic**: Works with Halogen, React, or vanilla JS
--- | 4. **Type-safe**: PureScript types ensure correct usage
--- |
--- | ## Example
--- |
--- | ```purescript
--- | -- Component A: Scatter plot
--- | registerCoordinated scatterElement
--- |   { identify: _.id
--- |   , respond: \trigger datum -> case trigger of
--- |       HoverTrigger id -> if datum.id == id then Primary else Dimmed
--- |       BrushTrigger box -> if inBox datum box then Selected else Neutral
--- |       _ -> Neutral
--- |   , group: Just "linked-views"
--- |   }
--- |
--- | -- Component B: Bar chart (same group, responds to same triggers)
--- | registerCoordinated barElement
--- |   { identify: _.category
--- |   , respond: \trigger datum -> ...
--- |   , group: Just "linked-views"
--- |   }
--- | ```
+-- | Elements take part through HATS behaviours (`onCoordinatedInteraction`,
+-- | `onBrush`, `onCoordinatedHighlight` in `Hylograph.HATS`), whose
+-- | functions capture their datum. Nothing here looks for a datum on an
+-- | element.
 module Hylograph.Interaction.Coordinated
   ( -- * Interaction Triggers
     InteractionTrigger(..)
@@ -48,16 +17,8 @@ module Hylograph.Interaction.Coordinated
   , isSelected
 
     -- * Configuration
-  , CoordinatedConfig
-  , simpleHover
-  , withBrush
-  , withSelection
 
     -- * Registration
-  , CoordinatedHandle
-  , registerCoordinated
-  , emitTrigger
-  , clearInteractions
   , mkHoverTrigger
   , mkBrushTrigger
   , mkClearTrigger
@@ -162,80 +123,6 @@ isSelected Primary = true  -- Primary is implicitly selected
 isSelected _ = false
 
 -- =============================================================================
--- Configuration
--- =============================================================================
-
--- | Configuration for coordinated interaction behavior
--- |
--- | The `respond` function is called for every element when any interaction
--- | occurs. It should be pure and fast since it runs on every hover/brush.
-type CoordinatedConfig datum =
-  { identify :: datum -> String
-    -- ^ Extract unique ID from element's datum
-  , respond :: InteractionTrigger -> datum -> InteractionState
-    -- ^ Given current trigger, determine this element's state
-  , group :: Maybe String
-    -- ^ Group name for scoping (Nothing = global)
-  , position :: Maybe (datum -> { x :: Number, y :: Number })
-    -- ^ Optional: Extract position for brush hit-testing
-  }
-
--- | Simple hover-only configuration
--- |
--- | Elements are Primary when hovered, Dimmed when something else is hovered,
--- | Neutral when nothing is hovered.
-simpleHover :: forall datum. (datum -> String) -> CoordinatedConfig datum
-simpleHover identify =
-  { identify
-  , respond: \trigger datum -> case trigger of
-      HoverTrigger hoveredId ->
-        if identify datum == hoveredId then Primary else Dimmed
-      ClearTrigger -> Neutral
-      _ -> Neutral
-  , group: Nothing
-  , position: Nothing
-  }
-
--- | Add brush support to a configuration
--- |
--- | Elements inside the brush region become Selected.
-withBrush
-  :: forall datum
-   . (datum -> { x :: Number, y :: Number })
-  -> CoordinatedConfig datum
-  -> CoordinatedConfig datum
-withBrush getPos config = config
-  { position = Just getPos
-  , respond = \trigger datum -> case trigger of
-      BrushTrigger box ->
-        let pos = getPos datum
-        in if pointInBox pos box then Selected else config.respond trigger datum
-      _ -> config.respond trigger datum
-  }
-
--- | Add discrete selection support to a configuration
--- |
--- | Elements whose ID is in the selection set become Selected.
-withSelection :: forall datum. CoordinatedConfig datum -> CoordinatedConfig datum
-withSelection config = config
-  { respond = \trigger datum -> case trigger of
-      SelectionTrigger ids ->
-        if Set.member (config.identify datum) ids
-          then Selected
-          else config.respond trigger datum
-      _ -> config.respond trigger datum
-  }
-
--- =============================================================================
--- Handle (opaque type for cleanup)
--- =============================================================================
-
--- | Handle for managing coordinated interaction registration
--- |
--- | Use to unregister when component unmounts.
-foreign import data CoordinatedHandle :: Type
-
--- =============================================================================
 -- Utilities
 -- =============================================================================
 
@@ -262,37 +149,6 @@ stateToInt Selected = 2
 stateToInt Dimmed = 3
 stateToInt Neutral = 4
 
--- | Register an element for coordinated interactions
--- |
--- | Returns an Effect that unregisters the element when called.
--- |
--- | ```purescript
--- | unregister <- registerCoordinated element config
--- | -- Later, on unmount:
--- | unregister
--- | ```
-registerCoordinated
-  :: forall datum
-   . Element
-  -> CoordinatedConfig datum
-  -> Effect (Effect Unit)
-registerCoordinated element config =
-  registerCoordinated_
-    element
-    config.identify
-    (\trigger datum -> stateToInt (config.respond trigger datum))
-    (toNullable config.group)
-
--- | Emit a trigger to all elements in a group
--- |
--- | Used by brush handlers to dispatch brush regions.
-emitTrigger :: Maybe String -> InteractionTrigger -> Effect Unit
-emitTrigger group trigger = emitTrigger_ (toNullable group) trigger
-
--- | Clear all interaction state in a group
-clearInteractions :: Maybe String -> Effect Unit
-clearInteractions group = clearInteractions_ (toNullable group)
-
 -- | Create a HoverTrigger
 mkHoverTrigger :: String -> InteractionTrigger
 mkHoverTrigger = mkHoverTrigger_
@@ -310,23 +166,6 @@ mkFocusTrigger :: Maybe String -> InteractionTrigger
 mkFocusTrigger = mkFocusTrigger_ <<< toNullable
 
 -- FFI imports
-foreign import registerCoordinated_
-  :: forall datum
-   . Element
-  -> (datum -> String)
-  -> (InteractionTrigger -> datum -> Int)
-  -> Nullable String
-  -> Effect (Effect Unit)
-
-foreign import emitTrigger_
-  :: Nullable String
-  -> InteractionTrigger
-  -> Effect Unit
-
-foreign import clearInteractions_
-  :: Nullable String
-  -> Effect Unit
-
 foreign import mkHoverTrigger_ :: String -> InteractionTrigger
 foreign import mkBrushTrigger_ :: BoundingBox -> InteractionTrigger
 foreign import mkClearTrigger_ :: InteractionTrigger

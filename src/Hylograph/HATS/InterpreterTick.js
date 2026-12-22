@@ -1,17 +1,17 @@
 // HATS Tick-Driven Interpreter FFI
-// Re-exports from Behavior FFI and native Pointer/Zoom modules
+// Drag and zoom come from the native Pointer Events modules
 
 import {
   attachSimpleDrag_ as nativeSimpleDrag,
   attachSimulationDragById_ as nativeSimulationDragById,
   attachSimulationDragNestedById_ as nativeSimulationDragNestedById
-} from "../Hylograph.Interaction.Pointer/foreign.js";
+} from "../Hylograph.HATS.Drag/foreign.js";
 
 import {
   attachZoomNative_
 } from "../Hylograph.Interaction.Zoom/foreign.js";
 
-import { forgetStageOf } from "../Hylograph.HATS.Stage/foreign.js";
+import { forgetStageOf, keepDatum } from "../Hylograph.HATS.Stage/foreign.js";
 
 // DOM helpers. Each of these does what it is told; none reads back what an
 // earlier draw left (see ../Hylograph.HATS.Stage/foreign.js for where that
@@ -72,16 +72,17 @@ export const orderChildren = parent => elements => () => {
 
 // A new element is an item of a join. The attributes are labels for a
 // stylesheet or a reader of the document; nothing here reads them.
+// Its datum is kept by the interpreter (for the drag behaviour), not on the
+// element.
 export const labelItem = el => join => key => datum => () => {
   el.setAttribute('data-hats-key', key);
   el.setAttribute('data-hats-fold', join);
-  el.__data__ = datum;
+  keepDatum(el)(datum)();
 };
 
-// Bind datum to element (D3-style __data__ property), for the simulation
-// code that still reads it there.
+// A kept item has this datum now.
 export const bindDatum = el => datum => () => {
-  el.__data__ = datum;
+  keepDatum(el)(datum)();
 };
 
 export const newBag = () => [];

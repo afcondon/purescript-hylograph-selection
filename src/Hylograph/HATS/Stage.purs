@@ -6,6 +6,7 @@ module Hylograph.HATS.Stage
   ( readStage
   , writeStage
   , happeningsSoFar
+  , keepDatum
   , forgetStage
   , drawAttribute
   , undrawAttribute
@@ -53,3 +54,7 @@ foreign import endEnter :: Element -> Effect Unit
 foreign import endExit :: Element -> Int -> Effect Unit
 foreign import keepElement :: Element -> Effect Unit
 foreign import currentOf :: Element -> Effect { values :: Array { name :: String, value :: String }, gone :: Boolean }
+
+-- | Keep the datum of the fold item an element was drawn for (see the
+-- | foreign module: the drag behaviour reads it).
+foreign import keepDatum :: forall datum. Element -> datum -> Effect Unit

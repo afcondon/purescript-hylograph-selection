@@ -5,6 +5,8 @@ import * as HATS from '../../output/Hylograph.HATS/index.js';
 import * as Tick from '../../output/Hylograph.HATS.InterpreterTick/index.js';
 import * as Element from '../../output/Hylograph.Element.Types/index.js';
 import * as Behavior from '../../output/Hylograph.Behavior.Types/index.js';
+import * as BehaviorApi from '../../output/Hylograph.Behavior/index.js';
+import * as BehaviorTypes from '../../output/Hylograph.Behavior.Types/index.js';
 import * as Maybe from '../../output/Data.Maybe/index.js';
 import * as Transitions from '../../output/Hylograph.HATS.Transitions/index.js';
 import * as TransitionTypes from '../../output/Hylograph.Transition.Types/index.js';
@@ -713,5 +715,28 @@ window.scenarios = {
     tickToTheEnd(render(tree([a, b])));
     const el = document.querySelector('[data-hats-key=a]');
     return { whileLeaving, r: el && el.getAttribute('r'), drawn: document.querySelectorAll('circle').length };
+  },
+
+  // A simulation drag moves the simulation's node, which is the item's
+  // datum. The interpreter keeps the datum; nothing is put on the element.
+  simulationDrag() {
+    fresh();
+    let reheats = 0;
+    BehaviorApi.registerSimulation('sim')(() => { reheats++; })();
+    const first = { key: 'a', x: 10, y: 10, fx: null, fy: null };
+    const second = { key: 'a', x: 20, y: 20, fx: null, fy: null };
+    const tree = (node) => svg([HATS.forEach('nodes')([node])((n) => n.key)((n) =>
+      HATS.withBehaviors([HATS.onDrag(new BehaviorTypes.SimulationDrag('sim'))])(HATS.elem(Circle)([HATS.staticNum('cx')(n.x), HATS.staticNum('r')(5)])([])))]);
+    render(tree(first));
+    render(tree(second));
+    const el = document.querySelector('circle');
+    const send = (type, x, y) => el.dispatchEvent(new PointerEvent(type, { bubbles: true, pointerId: 1, clientX: x, clientY: y, button: 0 }));
+    send('pointerdown', 20, 20);
+    const pinnedAtStart = [second.fx, second.fy];
+    send('pointermove', 60, 45);
+    const whileDragging = [typeof second.fx, typeof second.fy, second.fx !== 20];
+    send('pointerup', 60, 45);
+    BehaviorApi.unregisterSimulation('sim')();
+    return { pinnedAtStart, whileDragging, released: [second.fx, second.fy], firstUntouched: [first.fx, first.fy], reheated: reheats > 0, onTheElement: '__data__' in el };
   },
 };
