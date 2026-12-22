@@ -1,0 +1,43 @@
+diff --color -ru hylograph-music-0.4.2/src/Hylograph/Music/Interpreter/WebAudio.purs libs/hylograph-music/src/Hylograph/Music/Interpreter/WebAudio.purs
+--- hylograph-music-0.4.2/src/Hylograph/Music/Interpreter/WebAudio.purs	1970-01-01 01:00:00
++++ libs/hylograph-music/src/Hylograph/Music/Interpreter/WebAudio.purs	2026-12-22 12:12:11
+@@ -27,7 +27,7 @@
+ import Effect.Class (class MonadEffect, liftEffect)
+ import Effect.Ref (Ref)
+ import Effect.Ref as Ref
+-import Hylograph.HATS (Tree(..), Attr(..), Enumeration(..), TraversalOrder(..), runSomeFold)
++import Hylograph.HATS (Tree(..), Attr, Enumeration(..), TraversalOrder(..), attrName, attrValue, runLazy, runSomeFold)
+ import Hylograph.Music.Internal.FFI (AudioContext, createAudioContext, scheduleNote, NoteParams)
+ 
+ -- =============================================================================
+@@ -115,6 +115,11 @@
+           go i (spec.template datum)
+         ) indexed
+ 
++    -- A fragment's trees sound where the fragment is; a lazy tree is made.
++    Fragment trees -> traverse_ (go idx) trees
++
++    MkLazy someLazy -> go idx (runLazy someLazy)
++
+     Empty -> pure unit
+ 
+ -- =============================================================================
+@@ -138,9 +143,7 @@
+   in foldl applyAttr defaults attrs
+   where
+   resolveValue :: Attr -> { name :: String, value :: String }
+-  resolveValue = case _ of
+-    StaticAttr name value -> { name, value }
+-    ThunkedAttr name thunk -> { name, value: thunk unit }
++  resolveValue attr = { name: attrName attr, value: attrValue attr }
+ 
+   applyAttr :: NoteParams -> Attr -> NoteParams
+   applyAttr params attr =
+@@ -173,7 +176,6 @@
+     case spec.order of
+       DepthFirst -> enumerateDFS spec.root spec.children spec.includeInternal
+       BreadthFirst -> enumerateBFS spec.root spec.children spec.includeInternal
+-  WithContext items -> map _.datum items
+ 
+ enumerateDFS :: forall a. a -> (a -> Array a) -> Boolean -> Array a
+ enumerateDFS root getChildren includeInternal = go root

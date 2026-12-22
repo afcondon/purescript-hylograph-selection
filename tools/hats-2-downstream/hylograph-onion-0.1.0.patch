@@ -1,0 +1,21 @@
+diff --color -ru hylograph-onion-0.1.0/src/Onion/Hats.purs libs/hylograph-onion/src/Onion/Hats.purs
+--- hylograph-onion-0.1.0/src/Onion/Hats.purs	1970-01-01 01:00:00
++++ libs/hylograph-onion/src/Onion/Hats.purs	2026-12-22 12:12:34
+@@ -105,7 +105,7 @@
+ -- | Geometry is centered at origin — wrap in a Group with `transform` to position.
+ blobTree :: String -> String -> Blob -> Tree
+ blobTree name color blob =
+-  forEach name Path (indexedVariants blob.variants) variantKey \v ->
++  forEach name (indexedVariants blob.variants) variantKey \v ->
+     elem Path
+       [ F.d (pathDataClosed v.poly)
+       , F.fill color
+@@ -119,7 +119,7 @@
+ -- | (see `radialFade`, `linearTwoColor`).
+ blobTreeGrad :: String -> String -> Blob -> Tree
+ blobTreeGrad name gradRef blob =
+-  forEach name Path (indexedVariants blob.variants) variantKey \v ->
++  forEach name (indexedVariants blob.variants) variantKey \v ->
+     elem Path
+       [ F.d (pathDataClosed v.poly)
+       , F.fill gradRef

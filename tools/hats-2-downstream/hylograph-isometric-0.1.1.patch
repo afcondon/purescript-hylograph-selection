@@ -1,0 +1,20 @@
+diff --color -ru hylograph-isometric-0.1.1/src/Hylograph/Isometric/HATS.purs libs/hylograph-isometric/src/Hylograph/Isometric/HATS.purs
+--- hylograph-isometric-0.1.1/src/Hylograph/Isometric/HATS.purs	1970-01-01 01:00:00
++++ libs/hylograph-isometric/src/Hylograph/Isometric/HATS.purs	2026-12-22 12:12:40
+@@ -43,7 +43,7 @@
+ -- | or `lightness`).
+ prismFaces :: String -> (DrawnFace -> Array Attr) -> Camera -> Prism -> Tree
+ prismFaces name style camera prism =
+-  forEach name Path (visibleFaces camera prism) (faceKey <<< _.kind) \face ->
++  forEach name (visibleFaces camera prism) (faceKey <<< _.kind) \face ->
+     elem Path ([ thunkedStr "d" (pathData face.outline) ] <> style face) []
+ 
+ -- | Marks joined by key, in the painter's order for their floor footprints:
+@@ -57,5 +57,5 @@
+   -> { footprint :: a -> Outline, key :: a -> String, template :: a -> Tree }
+   -> Array a
+   -> Tree
+-inPaintersOrder name elementType camera { footprint, key, template } items =
+-  forEach name elementType (paintersOrder camera footprint items) key template
++inPaintersOrder name _ camera { footprint, key, template } items =
++  forEach name (paintersOrder camera footprint items) key template

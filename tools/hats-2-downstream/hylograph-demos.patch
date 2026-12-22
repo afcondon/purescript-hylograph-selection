@@ -1,0 +1,1292 @@
+diff --git a/baskerville-make/src/Viz/Beliefs.purs b/baskerville-make/src/Viz/Beliefs.purs
+index 555c773..debf510 100644
+--- a/baskerville-make/src/Viz/Beliefs.purs
++++ b/baskerville-make/src/Viz/Beliefs.purs
+@@ -217,7 +217,7 @@ beliefsTree input =
+           )
+       ]
+ 
+-  wiresLayer = HATS.forEach "wires" E.Line wires (\w -> show w.from <> "-" <> show w.to) \w ->
++  wiresLayer = HATS.forEach "wires" wires (\w -> show w.from <> "-" <> show w.to) \w ->
+     HATS.withBehaviors
+       [ HATS.onCoordinatedHighlight
+           { identify: "w" <> show w.from <> "-" <> show w.to
+@@ -238,7 +238,7 @@ beliefsTree input =
+         ]
+         []
+ 
+-  chipsLayer = HATS.forEach "chips" E.Rect chips (show <<< _.id) \chip ->
++  chipsLayer = HATS.forEach "chips" chips (show <<< _.id) \chip ->
+     HATS.withBehaviors
+       ( clickFor chip <>
+           [ HATS.onCoordinatedHighlight
+@@ -263,7 +263,7 @@ beliefsTree input =
+         ]
+         []
+ 
+-  chipLabels = HATS.forEach "chip-labels" E.Text chips (show <<< _.id) \chip ->
++  chipLabels = HATS.forEach "chip-labels" chips (show <<< _.id) \chip ->
+     HATS.withBehaviors
+       [ HATS.onCoordinatedHighlight
+           { identify: "f" <> show chip.id
+diff --git a/baskerville-make/src/Viz/Sankey.purs b/baskerville-make/src/Viz/Sankey.purs
+index fd80d1b..88a24a4 100644
+--- a/baskerville-make/src/Viz/Sankey.purs
++++ b/baskerville-make/src/Viz/Sankey.purs
+@@ -187,7 +187,7 @@ sankeyTree input =
+         linkFlats
+     )
+ 
+-  linksLayer = HATS.forEach "links" E.Path linkFlats (\l -> l.sourceName <> "→" <> l.targetName) \link ->
++  linksLayer = HATS.forEach "links" linkFlats (\l -> l.sourceName <> "→" <> l.targetName) \link ->
+     let
+       linkId = link.sourceName <> "→" <> link.targetName
+       linkIdx = fromMaybe 0
+@@ -214,7 +214,7 @@ sankeyTree input =
+           ]
+           []
+ 
+-  nodesLayer = HATS.forEach "nodes" E.Rect nodeFlats _.name \node ->
++  nodesLayer = HATS.forEach "nodes" nodeFlats _.name \node ->
+     HATS.withBehaviors
+       [ HATS.onClick (input.notify (clickEvent node.name node.state))
+       , HATS.onCoordinatedHighlight
+@@ -237,7 +237,7 @@ sankeyTree input =
+         ]
+         []
+ 
+-  labelsLayer = HATS.forEach "labels" E.Text nodeFlats _.name \node ->
++  labelsLayer = HATS.forEach "labels" nodeFlats _.name \node ->
+     let
+       onRight = node.x0 > input.width * 0.6
+     in
+@@ -263,7 +263,7 @@ sankeyTree input =
+           []
+ 
+   shelfLayer =
+-    HATS.forEach "shelf-chips" E.Rect shelfCells _.name
++    HATS.forEach "shelf-chips" shelfCells _.name
+       ( \cell ->
+           HATS.withBehaviors
+             [ HATS.onClick (input.notify (clickEvent cell.name cell.state))
+@@ -286,7 +286,7 @@ sankeyTree input =
+               ]
+               []
+       )
+-      <> HATS.forEach "shelf-labels" E.Text shelfCells _.name
++      <> HATS.forEach "shelf-labels" shelfCells _.name
+         ( \cell ->
+             HATS.withBehaviors
+               [ HATS.onClick (input.notify (clickEvent cell.name cell.state))
+diff --git a/force-attractors/src/Attractors/Chart.purs b/force-attractors/src/Attractors/Chart.purs
+index e421370..91e0bb2 100644
+--- a/force-attractors/src/Attractors/Chart.purs
++++ b/force-attractors/src/Attractors/Chart.purs
+@@ -47,19 +47,19 @@ nodesChart :: Arrangement -> Array Body -> Tree
+ nodesChart arrangement bodies =
+   elem SVG [ F.viewBox 0.0 0.0 stage.width stage.height ]
+     [ elem Group [ F.class_ "guides" ]
+-        [ forEach "rings" Circle rings _.key \{ shape } ->
++        [ forEach "rings" rings _.key \{ shape } ->
+             elem Circle [ F.cx shape.x, F.cy shape.y, F.r shape.radius ] []
+-        , forEach "boxes" Rect boxes _.key \{ shape } ->
++        , forEach "boxes" boxes _.key \{ shape } ->
+             elem Rect [ F.x shape.x, F.y shape.y, F.width shape.width, F.height shape.height ] []
+-        , forEach "outlines" Path outlines _.key \{ shape } ->
++        , forEach "outlines" outlines _.key \{ shape } ->
+             elem Path [ F.d shape.path, F.transform (translate shape.at) ] []
+         ]
+     , elem Group [ F.class_ "links" ]
+-        [ forEach "links" Line links _.key \link ->
++        [ forEach "links" links _.key \link ->
+             elem Line [ F.x1 link.from.x, F.y1 link.from.y, F.x2 link.to.x, F.y2 link.to.y ] []
+         ]
+     , elem Group [ F.class_ "nodes" ]
+-        [ forEach "nodes" Circle bodies pathOf \body ->
++        [ forEach "nodes" bodies pathOf \body ->
+             elem Circle
+               [ F.cx body.x
+               , F.cy body.y
+@@ -130,7 +130,7 @@ palette =
+ controls :: (Layout -> Effect Unit) -> Layout -> Tree
+ controls choose current =
+   elem Div [ F.class_ "buttons" ]
+-    [ forEach "layouts" Button allLayouts label \layout ->
++    [ forEach "layouts" allLayouts label \layout ->
+         withBehaviors [ onClick (choose layout) ] $
+           elem Button
+             [ F.class_ (if layout == current then "button current" else "button")
+diff --git a/force-downhill/src/Downhill/Chart.purs b/force-downhill/src/Downhill/Chart.purs
+index 8d4d214..a86de54 100644
+--- a/force-downhill/src/Downhill/Chart.purs
++++ b/force-downhill/src/Downhill/Chart.purs
+@@ -29,9 +29,9 @@ nodesChart :: Graph -> (Int -> Effect Unit) -> { bodies :: Array Body, pinned ::
+ nodesChart graph press picture =
+   elem SVG [ F.viewBox 0.0 0.0 stage.width stage.height ]
+     [ elem Group [ F.class_ "ghost" ]
+-        [ forEach "ghost-imports" Line (linesBetween ghostPlaces) _.key \line ->
++        [ forEach "ghost-imports" (linesBetween ghostPlaces) _.key \line ->
+             elem Line [ F.x1 line.from.x, F.y1 line.from.y, F.x2 line.to.x, F.y2 line.to.y ] []
+-        , forEach "ghost-modules" Rect ghosts _.name \ghost ->
++        , forEach "ghost-modules" ghosts _.name \ghost ->
+             elem Rect
+               [ F.x (ghost.x - ghost.halfWidth)
+               , F.y (ghost.y - ghost.halfHeight)
+@@ -44,11 +44,11 @@ nodesChart graph press picture =
+               []
+         ]
+     , elem Group [ F.class_ "imports" ]
+-        [ forEach "imports" Line (linesBetween (picture.bodies <#> \body -> { x: body.x, y: body.y })) _.key \line ->
++        [ forEach "imports" (linesBetween (picture.bodies <#> \body -> { x: body.x, y: body.y })) _.key \line ->
+             elem Line [ F.x1 line.from.x, F.y1 line.from.y, F.x2 line.to.x, F.y2 line.to.y ] []
+         ]
+     , elem Group [ F.class_ "modules" ]
+-        [ forEach "modules" Rect picture.bodies _.name \body ->
++        [ forEach "modules" picture.bodies _.name \body ->
+             withBehaviors [ onClick (press body.id) ] $
+               elem Rect
+                 [ F.x (body.x - body.halfWidth)
+@@ -62,7 +62,7 @@ nodesChart graph press picture =
+                 , F.attr "data-y" (show body.y)
+                 ]
+                 [ elem Title [ staticStr "textContent" body.name ] [] ]
+-        , forEach "names" Text picture.bodies _.name \body ->
++        , forEach "names" picture.bodies _.name \body ->
+             elem Text [ F.x body.x, F.y body.y, F.class_ (if Array.elem body.id picture.pinned then "pinned" else "free"), staticStr "textContent" body.label ] []
+         ]
+     ]
+diff --git a/force-labels/src/Labels/Chart.purs b/force-labels/src/Labels/Chart.purs
+index ba63f38..ea8782e 100644
+--- a/force-labels/src/Labels/Chart.purs
++++ b/force-labels/src/Labels/Chart.purs
+@@ -38,27 +38,27 @@ nodesChart :: Array Body -> Tree
+ nodesChart bodies =
+   elem SVG [ F.viewBox 0.0 0.0 stage.width stage.height ]
+     [ elem Group [ F.class_ "axes" ]
+-        [ forEach "income-lines" Line incomeTicks show \income ->
++        [ forEach "income-lines" incomeTicks show \income ->
+             elem Line [ F.x1 (across income), F.x2 (across income), F.y1 frame.top, F.y2 frame.bottom ] []
+-        , forEach "life-lines" Line lifeTicks show \years ->
++        , forEach "life-lines" lifeTicks show \years ->
+             elem Line [ F.x1 frame.left, F.x2 frame.right, F.y1 (up years), F.y2 (up years) ] []
+-        , forEach "income-ticks" Text incomeTicks show \income ->
++        , forEach "income-ticks" incomeTicks show \income ->
+             elem Text [ F.x (across income), F.y (frame.bottom + 16.0), F.class_ "tick across", staticStr "textContent" (dollars income) ] []
+-        , forEach "life-ticks" Text lifeTicks show \years ->
++        , forEach "life-ticks" lifeTicks show \years ->
+             elem Text [ F.x (frame.left - 8.0), F.y (up years), F.class_ "tick up", staticStr "textContent" (toStringWith (fixed 0) years) ] []
+         , elem Text [ F.x frame.right, F.y (frame.bottom + 34.0), F.class_ "title across", staticStr "textContent" "income per person, dollars (logarithmic)" ] []
+         , elem Text [ F.x (frame.left - 44.0), F.y (frame.top + 4.0), F.class_ "title up", staticStr "textContent" "life expectancy, years" ] []
+         ]
+     , elem Group [ F.class_ "leaders" ]
+-        [ forEach "leaders" Line leaders _.name \line ->
++        [ forEach "leaders" leaders _.name \line ->
+             elem Line [ F.x1 line.from.x, F.y1 line.from.y, F.x2 line.to.x, F.y2 line.to.y ] []
+         ]
+     , elem Group [ F.class_ "dots" ]
+-        [ forEach "dots" Circle dots _.name \dot ->
++        [ forEach "dots" dots _.name \dot ->
+             elem Circle [ F.cx dot.x, F.cy dot.y, F.r dot.radius, F.fill (colourOf dot.continent), F.attr "data-name" dot.name ] []
+         ]
+     , elem Group [ F.class_ "labels" ]
+-        [ forEach "boxes" Rect labels _.name \label ->
++        [ forEach "boxes" labels _.name \label ->
+             elem Rect
+               [ F.x (label.x - label.halfWidth)
+               , F.y (label.y - label.halfHeight)
+@@ -67,7 +67,7 @@ nodesChart bodies =
+               , F.attr "data-name" label.name
+               ]
+               []
+-        , forEach "names" Text labels _.name \label ->
++        , forEach "names" labels _.name \label ->
+             elem Text [ F.x label.x, F.y label.y, staticStr "textContent" label.name ] []
+         ]
+     ]
+@@ -146,7 +146,7 @@ controls choose current =
+   group :: forall choice. String -> Array choice -> (choice -> String) -> (choice -> Boolean) -> (choice -> Effect Unit) -> Tree
+   group name choices label isCurrent press =
+     elem Div [ F.class_ "buttons", F.attr "data-group" name ]
+-      [ forEach name Button choices label \choice ->
++      [ forEach name choices label \choice ->
+           withBehaviors [ onClick (press choice) ] $
+             elem Button
+               [ F.class_ (if isCurrent choice then "button current" else "button")
+diff --git a/force-macondo/src/Macondo/Chart.purs b/force-macondo/src/Macondo/Chart.purs
+index 752934a..c32fa7f 100644
+--- a/force-macondo/src/Macondo/Chart.purs
++++ b/force-macondo/src/Macondo/Chart.purs
+@@ -34,19 +34,19 @@ chart :: Geography -> Story -> Mode -> Set Int -> Set Int -> Array Body -> Tree
+ chart atlas story mode seen arrived bodies =
+   elem SVG [ F.viewBox 0.0 0.0 stage.width stage.height, F.class_ (modeClass mode) ]
+     [ elem Group [ F.class_ "lands" ]
+-        [ forEach "discs" Circle discs _.name \land ->
++        [ forEach "discs" discs _.name \land ->
+             elem Circle [ F.cx land.x, F.cy land.y, F.r land.radius, F.class_ "land" ] []
+-        , forEach "boxes" Rect boxes _.name \land ->
++        , forEach "boxes" boxes _.name \land ->
+             elem Rect [ F.x land.x0, F.y land.y0, F.width (land.x1 - land.x0), F.height (land.y1 - land.y0), F.class_ "land" ] []
+-        , forEach "captions" Text lands _.name \land ->
++        , forEach "captions" lands _.name \land ->
+             elem Text [ F.x land.caption.x, F.y land.caption.y, F.class_ "land-name", staticStr "textContent" land.name ] []
+         ]
+     , elem Group [ F.class_ "ties" ]
+-        [ forEach "ties" Line treeTies _.key \tie ->
++        [ forEach "ties" treeTies _.key \tie ->
+             elem Line [ F.x1 tie.from.x, F.y1 tie.from.y, F.x2 tie.to.x, F.y2 tie.to.y, F.class_ tie.kind ] []
+         ]
+     , elem Group [ F.class_ "meetings" ]
+-        [ forEach "meetings" Line meetings _.key \meeting ->
++        [ forEach "meetings" meetings _.key \meeting ->
+             elem Line
+               [ F.x1 meeting.from.x
+               , F.y1 meeting.from.y
+@@ -58,7 +58,7 @@ chart atlas story mode seen arrived bodies =
+               []
+         ]
+     , elem Group [ F.class_ "people" ]
+-        [ forEach "people" Circle bodies (_.id <<< _.person) \body ->
++        [ forEach "people" bodies (_.id <<< _.person) \body ->
+             elem Circle
+               [ F.cx body.x
+               , F.cy body.y
+@@ -70,7 +70,7 @@ chart atlas story mode seen arrived bodies =
+               [ elem Title [ staticStr "textContent" (body.person.name <> " · " <> show body.person.appearances <> " passages") ] [] ]
+         ]
+     , elem Group [ F.class_ "names" ]
+-        [ forEach "names" Text (Array.filter isNamed bodies) (_.id <<< _.person) \body ->
++        [ forEach "names" (Array.filter isNamed bodies) (_.id <<< _.person) \body ->
+             elem Text [ F.x (body.x + body.radius + 3.0), F.y (body.y + 4.0), staticStr "textContent" body.person.name ] []
+         ]
+     ]
+@@ -144,7 +144,7 @@ modeClass = case _ of
+ controls :: (Mode -> Effect Unit) -> Effect Unit -> Mode -> Tree
+ controls choose replay current =
+   elem Div [ F.class_ "buttons" ]
+-    [ forEach "modes" Button allModes label \mode ->
++    [ forEach "modes" allModes label \mode ->
+         withBehaviors [ onClick (choose mode) ] $
+           elem Button
+             [ F.class_ (if mode == current then "button current" else "button")
+diff --git a/force-macondo/src/Macondo/Wash.purs b/force-macondo/src/Macondo/Wash.purs
+index 0b32008..5cd8c32 100644
+--- a/force-macondo/src/Macondo/Wash.purs
++++ b/force-macondo/src/Macondo/Wash.purs
+@@ -64,7 +64,7 @@ wash atlas mode =
+ -- | `perLayer` after the last, and the whole wash waits its generation's turn.
+ paintOn :: String -> String -> Number -> Blob -> Tree
+ paintOn name colour start blob =
+-  forEachWithGUP name Path (indexedVariants blob.variants) variantKey
++  forEachWithGUP name (indexedVariants blob.variants) variantKey
+     ( \layer -> elem Path
+         [ F.d (pathDataClosed layer.poly)
+         , F.fill colour
+diff --git a/force-territories/src/Territories/Chart.purs b/force-territories/src/Territories/Chart.purs
+index 17b8888..7f0b17b 100644
+--- a/force-territories/src/Territories/Chart.purs
++++ b/force-territories/src/Territories/Chart.purs
+@@ -32,7 +32,7 @@ nodesChart :: Geography -> Story -> Mode -> Array Body -> Tree
+ nodesChart geography story mode bodies =
+   elem SVG [ F.viewBox 0.0 0.0 stage.width stage.height, F.class_ (modeClass mode) ]
+     [ elem Group [ F.class_ "lands" ]
+-        [ forEach "territories" Circle geography.territories (show <<< _.index) \land ->
++        [ forEach "territories" geography.territories (show <<< _.index) \land ->
+             elem Circle
+               [ F.cx land.x
+               , F.cy land.y
+@@ -42,11 +42,11 @@ nodesChart geography story mode bodies =
+               , F.attr "data-index" (show land.index)
+               ]
+               []
+-        , forEach "plazas" Circle geography.crossings (name <<< _.character) \crossing ->
++        , forEach "plazas" geography.crossings (name <<< _.character) \crossing ->
+             elem Circle [ F.cx crossing.x, F.cy crossing.y, F.r crossing.plaza, F.class_ "plaza" ] []
+         ]
+     , elem Group [ F.class_ "meetings" ]
+-        [ forEach "meetings" Line meetings _.key \meeting ->
++        [ forEach "meetings" meetings _.key \meeting ->
+             elem Line
+               [ F.x1 meeting.from.x
+               , F.y1 meeting.from.y
+@@ -57,7 +57,7 @@ nodesChart geography story mode bodies =
+               []
+         ]
+     , elem Group [ F.class_ "characters" ]
+-        [ forEach "characters" Circle bodies (name <<< _.character) \body ->
++        [ forEach "characters" bodies (name <<< _.character) \body ->
+             elem Circle
+               [ F.cx body.x
+               , F.cy body.y
+@@ -69,7 +69,7 @@ nodesChart geography story mode bodies =
+               [ elem Title [ staticStr "textContent" (name body.character) ] [] ]
+         ]
+     , elem Group [ F.class_ "names" ]
+-        [ forEach "names" Text (Array.filter (isJust <<< _.post) bodies) (name <<< _.character) \body ->
++        [ forEach "names" (Array.filter (isJust <<< _.post) bodies) (name <<< _.character) \body ->
+             elem Text [ F.x (body.x + body.radius + 4.0), F.y (body.y - body.radius - 2.0), staticStr "textContent" (name body.character) ] []
+         ]
+     ]
+@@ -126,7 +126,7 @@ palette =
+ controls :: (Mode -> Effect Unit) -> Mode -> Tree
+ controls choose current =
+   elem Div [ F.class_ "buttons" ]
+-    [ forEach "modes" Button allModes label \mode ->
++    [ forEach "modes" allModes label \mode ->
+         withBehaviors [ onClick (choose mode) ] $
+           elem Button
+             [ F.class_ (if mode == current then "button current" else "button")
+diff --git a/graph-json/src/GraphJson/Drawing.purs b/graph-json/src/GraphJson/Drawing.purs
+index 267a0b0..2dc5de0 100644
+--- a/graph-json/src/GraphJson/Drawing.purs
++++ b/graph-json/src/GraphJson/Drawing.purs
+@@ -136,7 +136,7 @@ tick slug options s = do
+ 
+ linksTree :: forall r. (Int -> Maybe DefaultNode) -> Array { source :: Int, target :: Int, weight :: Number | r } -> Tree
+ linksTree at links =
+-  forEach "links" Line links (\l -> show l.source <> "-" <> show l.target) \link ->
++  forEach "links" links (\l -> show l.source <> "-" <> show l.target) \link ->
+     case at link.source, at link.target of
+       Just from, Just to ->
+         elem Line
+@@ -152,7 +152,7 @@ linksTree at links =
+ -- | cannot show; draw it as a small ring on the node.
+ loopsTree :: forall r. (Int -> Maybe DefaultNode) -> Array { source :: Int | r } -> Tree
+ loopsTree at loops =
+-  forEach "loops" Circle loops (show <<< _.source) \loop ->
++  forEach "loops" loops (show <<< _.source) \loop ->
+     case at loop.source of
+       Just node ->
+         elem Circle
+@@ -166,7 +166,7 @@ loopsTree at loops =
+ -- | id gives two nodes the same `key`, and both must be drawn.
+ nodesTree :: Array Mark -> Array DefaultNode -> Tree
+ nodesTree looks nodes =
+-  forEach "nodes" Circle nodes (show <<< _.id) \node ->
++  forEach "nodes" nodes (show <<< _.id) \node ->
+     let
+       look = fromMaybe { fill: ink, stroke: plate } (Array.index looks node.id)
+     in
+@@ -181,7 +181,7 @@ nodesTree looks nodes =
+ 
+ labelsTree :: Array DefaultNode -> Tree
+ labelsTree nodes =
+-  forEach "labels" Text nodes (show <<< _.id) \node ->
++  forEach "labels" nodes (show <<< _.id) \node ->
+     elem Text
+       [ thunkedNum "x" node.x
+       , thunkedNum "y" (node.y - 12.0)
+diff --git a/graph-json/src/GraphJson/Main.purs b/graph-json/src/GraphJson/Main.purs
+index 37762ec..3b3c6b7 100644
+--- a/graph-json/src/GraphJson/Main.purs
++++ b/graph-json/src/GraphJson/Main.purs
+@@ -37,7 +37,7 @@ main = launchAff_ do
+ panelsTree :: Array Panel -> Tree
+ panelsTree panels =
+   elem Div [ F.class_ "panels" ]
+-    [ forEach "panels" Section panels _.input.slug panelTree ]
++    [ forEach "panels" panels _.input.slug panelTree ]
+ 
+ panelTree :: Panel -> Tree
+ panelTree { input, reading } =
+diff --git a/isometric/src/Isometric/Scene.purs b/isometric/src/Isometric/Scene.purs
+index 5acf56e..c9b6807 100644
+--- a/isometric/src/Isometric/Scene.purs
++++ b/isometric/src/Isometric/Scene.purs
+@@ -126,7 +126,7 @@ picture camera scene =
+     , F.preserveAspectRatio "xMidYMid meet"
+     ]
+     [ elem Group [ F.class_ "rings" ]
+-        [ forEach "rings" Path rings show \depth ->
++        [ forEach "rings" rings show \depth ->
+             elem Path
+               [ thunkedStr "d" (pathData (ring (scene.floorRadius * Int.toNumber depth / 4.0)))
+               , F.class_ (if depth == 4 then "ring edge" else "ring")
+@@ -134,7 +134,7 @@ picture camera scene =
+               []
+         ]
+     , elem Group [ F.class_ "links" ]
+-        [ forEach "links" Path scene.links _.key \link ->
++        [ forEach "links" scene.links _.key \link ->
+             elem Path [ thunkedStr "d" (linePath link) ] []
+         ]
+     , elem Group [ F.class_ "marks" ]
+@@ -146,7 +146,7 @@ picture camera scene =
+             scene.marks
+         ]
+     , elem Group [ F.class_ "labels" ]
+-        [ forEach "labels" Text labelled _.key \mark ->
++        [ forEach "labels" labelled _.key \mark ->
+             let at = project camera { x: mark.centre.x, y: mark.centre.y, z: discHeight + spikeHeight mark + 6.0 }
+             in elem Text [ thunkedStr "x" (show at.x), thunkedStr "y" (show at.y), staticStr "textContent" mark.name ] []
+         ]
+diff --git a/layout/src/Gallery/RenderHATS.purs b/layout/src/Gallery/RenderHATS.purs
+index fd64bb0..333e091 100644
+--- a/layout/src/Gallery/RenderHATS.purs
++++ b/layout/src/Gallery/RenderHATS.purs
+@@ -58,7 +58,7 @@ import Hylograph.HATS (Tree, elem, forEach, staticStr, withBehaviors, onCoordina
+ import Hylograph.HATS.Friendly as F
+ import Hylograph.HATS.InterpreterTick as HATSInterp
+ import Hylograph.Internal.Element.Types (ElementType(..))
+-import Hylograph.Transform (clearContainer)
++import Hylograph.HATS.InterpreterTick (clearContainer)
+ 
+ import Data.Array (catMaybes) as Array
+ import DataViz.Layout.Sankey.Types (LinkCSVRow, NodeValueStrategy, RibbonLayout(..), SankeyLink, SankeyNode, classifyLayout, defaultSankeyConfig)
+@@ -230,7 +230,7 @@ buildTreeHorizontal offsetX offsetY color nodes links =
+     ]
+   where
+   -- Links with coordinated highlighting
+-  linksLayer = HATS.forEach "links" Path links _.targetPath \link ->
++  linksLayer = HATS.forEach "links" links _.targetPath \link ->
+     let pathD = Link.linkBezierHorizontal link.sourceY link.sourceX link.targetY link.targetX
+     in HATS.withBehaviors
+          [ HATS.onCoordinatedHighlight
+@@ -245,7 +245,7 @@ buildTreeHorizontal offsetX offsetY color nodes links =
+            , F.class_ "link"
+            ] []
+ 
+-  nodesLayer = HATS.forEach "nodes" Group nodes _.path \node ->
++  nodesLayer = HATS.forEach "nodes" nodes _.path \node ->
+     let nodeRadius = if node.height == 0 then 4.0 else 6.0
+     in HATS.withBehaviors
+          [ HATS.onCoordinatedHighlight
+@@ -291,7 +291,7 @@ buildTreeVertical offsetX offsetY color nodes links =
+         [ linksLayer <> nodesLayer ]
+     ]
+   where
+-  linksLayer = HATS.forEach "links" Path links _.targetPath \link ->
++  linksLayer = HATS.forEach "links" links _.targetPath \link ->
+     let pathD = Link.linkBezierVertical link.sourceX link.sourceY link.targetX link.targetY
+     in HATS.withBehaviors
+          [ HATS.onCoordinatedHighlight
+@@ -306,7 +306,7 @@ buildTreeVertical offsetX offsetY color nodes links =
+            , F.class_ "link"
+            ] []
+ 
+-  nodesLayer = HATS.forEach "nodes" Group nodes _.path \node ->
++  nodesLayer = HATS.forEach "nodes" nodes _.path \node ->
+     let nodeRadius = if node.height == 0 then 4.0 else 6.0
+     in HATS.withBehaviors
+          [ HATS.onCoordinatedHighlight
+@@ -351,7 +351,7 @@ buildTreeRadial color nodes links =
+         [ linksLayer <> nodesLayer ]
+     ]
+   where
+-  linksLayer = HATS.forEach "links" Path links _.targetPath \link ->
++  linksLayer = HATS.forEach "links" links _.targetPath \link ->
+     let
+       sourcePos = polarToCartesian link.sourceX link.sourceY
+       targetPos = polarToCartesian link.targetX link.targetY
+@@ -369,7 +369,7 @@ buildTreeRadial color nodes links =
+            , F.class_ "link"
+            ] []
+ 
+-  nodesLayer = HATS.forEach "nodes" Circle nodes _.path \node ->
++  nodesLayer = HATS.forEach "nodes" nodes _.path \node ->
+     let
+       pos = polarToCartesian node.x node.y
+       nodeRadius = if node.height == 0 then 4.0 else 6.0
+@@ -466,7 +466,7 @@ buildPack nodes =
+   HATS.elem SVG
+     [ F.viewBox 0.0 0.0 400.0 400.0, F.preserveAspectRatio "xMidYMid meet" ]
+     [ HATS.elem Group [ F.transform "translate(10,10)" ]
+-        [ HATS.forEach "circles" Circle nodes _.path \node ->
++        [ HATS.forEach "circles" nodes _.path \node ->
+             let
+               fillColor = packColor node.depth
+               fillOpacityVal = if node.isLeaf then "0.7" else "0.1"
+@@ -524,7 +524,7 @@ buildSunburst radius nodes =
+   HATS.elem SVG
+     [ F.viewBox 0.0 0.0 400.0 400.0, F.preserveAspectRatio "xMidYMid meet" ]
+     [ HATS.elem Group [ F.transform "translate(200,200)" ]
+-        [ HATS.forEach "arcs" Path nodes _.path \node ->
++        [ HATS.forEach "arcs" nodes _.path \node ->
+             let
+               fillColor = sunburstColor node.depth
+               arcPath = Partition.sunburstArcPath node.x0 node.y0 node.x1 node.y1 radius
+@@ -571,7 +571,7 @@ buildIcicle nodes =
+   HATS.elem SVG
+     [ F.viewBox 0.0 0.0 400.0 400.0, F.preserveAspectRatio "xMidYMid meet" ]
+     [ HATS.elem Group [ F.transform "translate(10,10)" ]
+-        [ HATS.forEach "rects" Rect nodes _.path \node ->
++        [ HATS.forEach "rects" nodes _.path \node ->
+             let
+               fillColor = icicleColor node.depth
+               w = node.x1 - node.x0
+@@ -654,7 +654,7 @@ buildTreemap nodes =
+   HATS.elem SVG
+     [ F.viewBox 0.0 0.0 400.0 400.0, F.preserveAspectRatio "xMidYMid meet" ]
+     [ HATS.elem Group [ F.transform "translate(10,10)" ]
+-        [ HATS.forEach "rects" Rect nodes _.path \node ->
++        [ HATS.forEach "rects" nodes _.path \node ->
+             let
+               fillColor = treemapColor node.depth
+               w = node.x1 - node.x0
+@@ -916,7 +916,7 @@ cssMask dir =
+ -- | Reusable links layer with coordinated highlighting
+ sankeyLinksLayer :: String -> Array SankeyLinkFlat -> HATS.Tree
+ sankeyLinksLayer groupName links =
+-  HATS.forEach groupName Path links (\l -> l.sourceName <> "-" <> l.targetName) \link ->
++  HATS.forEach groupName links (\l -> l.sourceName <> "-" <> l.targetName) \link ->
+     let linkIdentity = link.sourceName <> "-" <> link.targetName
+     in HATS.withBehaviors
+          [ HATS.onCoordinatedHighlight
+@@ -938,7 +938,7 @@ sankeyLinksLayer groupName links =
+ -- | Reusable nodes layer with coordinated highlighting
+ sankeyNodesLayer :: String -> Array SankeyNodeFlat -> HATS.Tree
+ sankeyNodesLayer groupName nodes =
+-  HATS.forEach groupName Rect nodes _.name \node ->
++  HATS.forEach groupName nodes _.name \node ->
+     let
+       nodeW = node.x1 - node.x0
+       nodeH = node.y1 - node.y0
+@@ -961,7 +961,7 @@ sankeyNodesLayer groupName nodes =
+ cycleLinksLayer :: String -> Array SankeyLinkFlat -> HATS.Tree
+ cycleLinksLayer groupName edges =
+   if Array.null edges then HATS.elem Group [] []
+-  else HATS.forEach groupName Path edges
++  else HATS.forEach groupName edges
+          (\l -> groupName <> "-" <> l.sourceName <> "-" <> l.targetName) \link ->
+          let linkId = groupName <> "-" <> link.sourceName <> "-" <> link.targetName
+          in HATS.withBehaviors
+@@ -990,7 +990,7 @@ buildSankey nodes links =
+     ]
+   where
+   -- Links with coordinated highlighting - highlight when source or target is hovered
+-  linksLayer = HATS.forEach "sankey-links" Path links (\l -> l.sourceName <> "-" <> l.targetName) \link ->
++  linksLayer = HATS.forEach "sankey-links" links (\l -> l.sourceName <> "-" <> l.targetName) \link ->
+     let
+       linkIdentity = link.sourceName <> "-" <> link.targetName
+     in HATS.withBehaviors
+@@ -1009,7 +1009,7 @@ buildSankey nodes links =
+            , F.class_ "sankey-link"
+            ] []
+ 
+-  nodesLayer = HATS.forEach "sankey-nodes" Rect nodes _.name \node ->
++  nodesLayer = HATS.forEach "sankey-nodes" nodes _.name \node ->
+     let
+       w = node.x1 - node.x0
+       nodeH = node.y1 - node.y0
+@@ -1151,7 +1151,7 @@ buildAbacusTree extent units wires labels returns =
+   h = extent.y1 - extent.y0 + 2.0 * margin
+ 
+   -- a wire says only that two nodes are joined; one that turns back is dashed
+-  wiresLayer = HATS.forEach "abacus-wires" Path wires (\wire -> wire.sourceName <> "-" <> wire.targetName) \wire ->
++  wiresLayer = HATS.forEach "abacus-wires" wires (\wire -> wire.sourceName <> "-" <> wire.targetName) \wire ->
+     let wireIdentity = wire.sourceName <> "-" <> wire.targetName
+     in HATS.withBehaviors
+          [ HATS.onCoordinatedHighlight
+@@ -1173,7 +1173,7 @@ buildAbacusTree extent units wires labels returns =
+            ] []
+ 
+   -- hovering a node lights its own units and, wherever they went, the units that came from it
+-  unitsLayer = HATS.forEach "abacus-units" Rect units _.key \unit ->
++  unitsLayer = HATS.forEach "abacus-units" units _.key \unit ->
+     HATS.withBehaviors
+       [ HATS.onCoordinatedHighlight
+           { identify: unit.nodeName
+@@ -1194,7 +1194,7 @@ buildAbacusTree extent units wires labels returns =
+         , F.class_ "abacus-unit"
+         ] []
+ 
+-  returnsLayer = HATS.forEach "abacus-returns" Path returns _.name \mark ->
++  returnsLayer = HATS.forEach "abacus-returns" returns _.name \mark ->
+     HATS.elem Path
+       [ F.d mark.pathD
+       , F.fill "none"
+@@ -1203,7 +1203,7 @@ buildAbacusTree extent units wires labels returns =
+       , F.class_ "abacus-return"
+       ] []
+ 
+-  labelsLayer = HATS.forEach "abacus-labels" Text labels _.name \label ->
++  labelsLayer = HATS.forEach "abacus-labels" labels _.name \label ->
+     HATS.withBehaviors
+       [ HATS.onCoordinatedHighlight
+           { identify: label.name
+@@ -1293,7 +1293,7 @@ buildChord arcs ribbons =
+     ]
+   where
+   -- Ribbons with coordinated highlighting
+-  ribbonsLayer = HATS.forEach "chord-ribbons" Path ribbons (\r -> r.sourceName <> "-" <> r.targetName) \ribbon ->
++  ribbonsLayer = HATS.forEach "chord-ribbons" ribbons (\r -> r.sourceName <> "-" <> r.targetName) \ribbon ->
+     let ribbonId = ribbon.sourceName <> "-" <> ribbon.targetName
+     in HATS.withBehaviors
+          [ HATS.onCoordinatedHighlight
+@@ -1311,7 +1311,7 @@ buildChord arcs ribbons =
+            , F.class_ "chord-ribbon"
+            ] []
+ 
+-  arcsLayer = HATS.forEach "chord-arcs" Path arcs _.name \arc ->
++  arcsLayer = HATS.forEach "chord-arcs" arcs _.name \arc ->
+     HATS.withBehaviors
+       [ HATS.onCoordinatedHighlight
+           { identify: arc.name
+@@ -1355,7 +1355,7 @@ buildEdgeBundle nodes links =
+     ]
+   where
+   -- Links with coordinated highlighting
+-  linksLayer = HATS.forEach "bundle-links" Path links (\l -> l.source <> "-" <> l.target) \link ->
++  linksLayer = HATS.forEach "bundle-links" links (\l -> l.source <> "-" <> l.target) \link ->
+     let linkId = link.source <> "-" <> link.target
+     in HATS.withBehaviors
+          [ HATS.onCoordinatedHighlight
+@@ -1374,7 +1374,7 @@ buildEdgeBundle nodes links =
+            , F.class_ "bundle-link"
+            ] []
+ 
+-  nodesLayer = HATS.forEach "bundle-nodes" Circle nodes _.fullName \node ->
++  nodesLayer = HATS.forEach "bundle-nodes" nodes _.fullName \node ->
+     HATS.withBehaviors
+       [ HATS.onCoordinatedHighlight
+           { identify: node.fullName
+@@ -1425,7 +1425,7 @@ buildAdjacency scale cells rowLabels colLabels =
+         [ cellsLayer <> rowLabelsLayer <> colLabelsLayer ]
+     ]
+   where
+-  cellsLayer = HATS.forEach "adj-cells" Rect cells (\c -> c.rowName <> "-" <> c.colName) \cell ->
++  cellsLayer = HATS.forEach "adj-cells" cells (\c -> c.rowName <> "-" <> c.colName) \cell ->
+     let
+       intensity = min 1.0 (cell.value / 50.0)
+       fillOpacityVal = if cell.value > 0.0 then fmt (0.2 + intensity * 0.8) else "0"
+@@ -1448,7 +1448,7 @@ buildAdjacency scale cells rowLabels colLabels =
+            ] []
+ 
+   -- Row labels with coordinated highlighting
+-  rowLabelsLayer = HATS.forEach "row-labels" Text rowLabels _.name \label ->
++  rowLabelsLayer = HATS.forEach "row-labels" rowLabels _.name \label ->
+     let
+       txform = if label.rotation /= 0.0
+         then "rotate(" <> fmt label.rotation <> " " <> fmt label.x <> " " <> fmt label.y <> ")"
+@@ -1469,7 +1469,7 @@ buildAdjacency scale cells rowLabels colLabels =
+            ] []
+ 
+   -- Column labels with coordinated highlighting
+-  colLabelsLayer = HATS.forEach "col-labels" Text colLabels _.name \label ->
++  colLabelsLayer = HATS.forEach "col-labels" colLabels _.name \label ->
+     let
+       txform = if label.rotation /= 0.0
+         then "rotate(" <> fmt label.rotation <> " " <> fmt label.x <> " " <> fmt label.y <> ")"
+diff --git a/onion/src/Demo/Catalogue.purs b/onion/src/Demo/Catalogue.purs
+index 0543a59..526e46f 100644
+--- a/onion/src/Demo/Catalogue.purs
++++ b/onion/src/Demo/Catalogue.purs
+@@ -54,7 +54,7 @@ renderMark cfg seed =
+ -- | Render a row of marks into a container.
+ renderRow :: String -> Array { key :: String, tree :: HATS.Tree } -> Effect Unit
+ renderRow containerId marks = do
+-  let tree = HATS.forEach "marks" SVG marks _.key \m ->
++  let tree = HATS.forEach "marks" marks _.key \m ->
+         HATS.elem SVG
+           [ F.viewBox 0.0 0.0 cellW cellW
+           , F.width cellW
+diff --git a/onion/src/Demo/Recipes.purs b/onion/src/Demo/Recipes.purs
+index 7fbff66..8c5ecaa 100644
+--- a/onion/src/Demo/Recipes.purs
++++ b/onion/src/Demo/Recipes.purs
+@@ -146,7 +146,7 @@ wireReplay ticker buttonId containerId tree =
+ 
+ paintOn :: String -> Number -> Blob -> Tree
+ paintOn color staggerMs blob =
+-  forEachWithGUP "wash" Path (indexedVariants blob.variants) variantKey
++  forEachWithGUP "wash" (indexedVariants blob.variants) variantKey
+     (\v ->
+        elem Path
+          [ F.d (pathDataClosed v.poly)
+@@ -207,7 +207,7 @@ wetOnWet colorA colorB staggerMs baseA baseB =
+                 (\a b -> [ { c: colorA, poly: a }, { c: colorB, poly: b } ])
+                 variantsA variantsB
+       keyed = Array.mapWithIndex (\i p -> { idx: i, c: p.c, poly: p.poly }) pairs
+-  in forEachWithGUP "wet" Path keyed (\p -> show p.idx)
++  in forEachWithGUP "wet" keyed (\p -> show p.idx)
+        (\p ->
+           elem Path
+             [ F.d (pathDataClosed p.poly)
+@@ -354,7 +354,7 @@ recipe5 ticker = do
+ -- | one container without sharing a selection.
+ paintOnNamed :: String -> String -> Number -> Blob -> Tree
+ paintOnNamed name color staggerMs blob =
+-  forEachWithGUP name Path (indexedVariants blob.variants) variantKey
++  forEachWithGUP name (indexedVariants blob.variants) variantKey
+     (\v ->
+        elem Path
+          [ F.d (pathDataClosed v.poly)
+@@ -413,7 +413,7 @@ codeSamples :: Array { id :: String, code :: String }
+ codeSamples =
+   [ { id: "code-r1"
+     , code: """paintOn color staggerMs blob =
+-  forEachWithGUP "wash" Path (indexedVariants blob.variants) variantKey
++  forEachWithGUP "wash" (indexedVariants blob.variants) variantKey
+     (\\v -> elem Path [ F.d (pathDataClosed v.poly)
+                      , F.fill color
+                      , F.fillOpacity (show blob.opacity) ] [])   -- the TO
+diff --git a/selection/src/AxisHATS.purs b/selection/src/AxisHATS.purs
+index 2e6e9a5..7d3fb90 100644
+--- a/selection/src/AxisHATS.purs
++++ b/selection/src/AxisHATS.purs
+@@ -158,7 +158,7 @@ renderAxisHATS ax =
+           , staticStr "d" domainPath
+           ] []
+       -- Ticks as a Fold (will appear as deck-of-cards in MetaHATS)
+-      , forEach "ticks" Group tickData (_.label) \tick ->
++      , forEach "ticks" tickData (_.label) \tick ->
+           elem Group
+             [ staticStr "class" "tick"
+             , thunkedStr "transform" (tickTransform tick.pos)
+diff --git a/selection/src/Chapters/Chapter1.purs b/selection/src/Chapters/Chapter1.purs
+index 906624f..d9b32bc 100644
+--- a/selection/src/Chapters/Chapter1.purs
++++ b/selection/src/Chapters/Chapter1.purs
+@@ -160,7 +160,7 @@ dataArrayTree =
+   in
+     elem SVG
+       [ F.viewBox 0.0 0.0 svgW svgH, F.width svgW, F.height svgH ]
+-      [ forEach "data" Group indexedItems _.name \item ->
++      [ forEach "data" indexedItems _.name \item ->
+           let y = 8.0 + Int.toNumber item.idx * (boxH + gap)
+           in
+             withBehaviors [ hlItem item.name ] $
+@@ -190,12 +190,12 @@ treeFor :: FoldExample -> Tree
+ treeFor = case _ of
+   ExHTML ->
+     elem Ul []
+-      [ forEach "items" Li indexedItems _.name \item ->
++      [ forEach "items" indexedItems _.name \item ->
+           elem Li [ staticStr "textContent" item.name ] []
+       ]
+   ExSVG ->
+     elem SVG [ F.viewBox 0.0 0.0 200.0 200.0 ]
+-      [ forEach "items" Circle indexedItems _.name \item ->
++      [ forEach "items" indexedItems _.name \item ->
+           elem Circle
+             [ F.cx 100.0
+             , F.cy (20.0 + Int.toNumber item.idx * 36.0)
+@@ -204,7 +204,7 @@ treeFor = case _ of
+       ]
+   ExMarkdown ->
+     elem Group []
+-      [ forEach "items" Text indexedItems _.name \item ->
++      [ forEach "items" indexedItems _.name \item ->
+           elem Text [ staticStr "textContent" ("- " <> item.name) ] []
+       ]
+ 
+diff --git a/selection/src/Chapters/Chapter2.purs b/selection/src/Chapters/Chapter2.purs
+index a6729d4..e421437 100644
+--- a/selection/src/Chapters/Chapter2.purs
++++ b/selection/src/Chapters/Chapter2.purs
+@@ -121,7 +121,7 @@ flatBoardTree =
+     ]
+     [ elem Group [ F.transform ("translate(" <> show padding <> "," <> show padding <> ")") ]
+         [ border
+-        , forEach "cells" Group flatCells cellKey \cell ->
++        , forEach "cells" flatCells cellKey \cell ->
+             let
+               x = Int.toNumber cell.col * cellSize
+               y = Int.toNumber cell.row * cellSize
+@@ -143,11 +143,11 @@ nestedBoardTree =
+     ]
+     [ elem Group [ F.transform ("translate(" <> show padding <> "," <> show padding <> ")") ]
+         [ border
+-        , forEach "rows" Group nestedRows (\r -> "row-" <> show r.rowIndex) \row ->
++        , forEach "rows" nestedRows (\r -> "row-" <> show r.rowIndex) \row ->
+             let y = Int.toNumber row.rowIndex * cellSize
+             in elem Group
+                 [ staticStr "transform" ("translate(0," <> show y <> ")") ]
+-                [ forEach "cells" Group row.cells cellKey \cell ->
++                [ forEach "cells" row.cells cellKey \cell ->
+                     let x = Int.toNumber cell.col * cellSize
+                     in
+                       withBehaviors [ hlNestedCell cell.row ] $
+diff --git a/selection/src/Chapters/Chapter3.purs b/selection/src/Chapters/Chapter3.purs
+index 9cadaac..6c9d984 100644
+--- a/selection/src/Chapters/Chapter3.purs
++++ b/selection/src/Chapters/Chapter3.purs
+@@ -135,7 +135,7 @@ dataTree =
+   in
+     elem SVG
+       [ F.viewBox 0.0 0.0 svgW svgH, F.width svgW, F.height svgH ]
+-      [ forEach "tuples" Group entries _.key \e ->
++      [ forEach "tuples" entries _.key \e ->
+           let y = 8.0 + Int.toNumber e.keyIdx * (boxH + gap)
+           in withBehaviors [ hlKey e.key ] $
+              elem Group [ F.transform ("translate(0," <> show y <> ")") ]
+@@ -179,7 +179,7 @@ wrap children =
+ 
+ domainDots :: Tree
+ domainDots =
+-  forEach "keys" Group entries _.key \e ->
++  forEach "keys" entries _.key \e ->
+     let y = keyY e.keyIdx
+     in withBehaviors [ hlKey e.key ] $
+        elem Group [ F.transform ("translate(" <> show leftX <> "," <> show y <> ")") ]
+@@ -203,7 +203,7 @@ domainDots =
+ 
+ codomainDots :: Tree
+ codomainDots =
+-  forEach "values" Group uniqueValues _.value \v ->
++  forEach "values" uniqueValues _.value \v ->
+     let y = valY v.idx
+     in withBehaviors [ hlVal v.value ] $
+        elem Group [ F.transform ("translate(" <> show rightX <> "," <> show y <> ")") ]
+@@ -227,7 +227,7 @@ codomainDots =
+ 
+ arrows :: Tree
+ arrows =
+-  forEach "arrows" Path entries _.key \e ->
++  forEach "arrows" entries _.key \e ->
+     let
+       y1 = keyY e.keyIdx
+       y2 = valY e.valIdx
+diff --git a/selection/src/Chapters/Chapter4.purs b/selection/src/Chapters/Chapter4.purs
+index 84754f0..3e8e120 100644
+--- a/selection/src/Chapters/Chapter4.purs
++++ b/selection/src/Chapters/Chapter4.purs
+@@ -50,7 +50,7 @@ barTree =
+   in
+     elem SVG
+       [ F.viewBox 0.0 0.0 svgW svgH, F.width svgW, F.height svgH ]
+-      [ forEach "bars" Group barData _.label \d ->
++      [ forEach "bars" barData _.label \d ->
+           let
+             x = 20.0 + Int.toNumber d.idx * (barW + gap)
+             h = d.value
+@@ -127,7 +127,7 @@ dotTree =
+   in
+     elem SVG
+       [ F.viewBox 0.0 0.0 svgW svgH, F.width svgW, F.height svgH ]
+-      [ forEach "dots" Group dotData _.name \d ->
++      [ forEach "dots" dotData _.name \d ->
+           let x = startX + Int.toNumber d.idx * gap
+           in
+             elem Group [ F.transform ("translate(" <> show x <> "," <> show cy <> ")") ]
+@@ -189,7 +189,7 @@ composedTree =
+       [ F.viewBox 0.0 0.0 svgW svgH, F.width svgW, F.height svgH ]
+       [ siblings
+           [ -- Fragment 1: bars (translucent)
+-            forEach "bars" Rect barData _.label \d ->
++            forEach "bars" barData _.label \d ->
+               let
+                 x = 20.0 + Int.toNumber d.idx * (barW + gap)
+                 h = d.value
+@@ -212,7 +212,7 @@ composedTree =
+               ] []
+ 
+           -- Fragment 3: dot markers
+-          , forEach "markers" Circle barData _.label \d ->
++          , forEach "markers" barData _.label \d ->
+               let
+                 x = 20.0 + Int.toNumber d.idx * (barW + gap) + barW / 2.0
+                 y = baseY - d.value
+diff --git a/selection/src/Chapters/Chapter5.purs b/selection/src/Chapters/Chapter5.purs
+index 602e17b..fb28156 100644
+--- a/selection/src/Chapters/Chapter5.purs
++++ b/selection/src/Chapters/Chapter5.purs
+@@ -42,7 +42,7 @@ sampleTree =
+   in
+     elem SVG
+       [ F.viewBox 0.0 0.0 svgW svgH, F.width svgW, F.height svgH ]
+-      [ forEach "bars" Group sampleData _.label \d ->
++      [ forEach "bars" sampleData _.label \d ->
+           let
+             x = 18.0 + Int.toNumber d.idx * (barW + gap)
+             h = d.value
+diff --git a/selection/src/Examples/BoardGames.purs b/selection/src/Examples/BoardGames.purs
+index 986e4e2..0210d90 100644
+--- a/selection/src/Examples/BoardGames.purs
++++ b/selection/src/Examples/BoardGames.purs
+@@ -424,7 +424,7 @@ boardTree name cfg cells =
+               else elem Group [] []
+ 
+           -- Cells
+-          , forEach "cells" Group cells cellKey \cell ->
++          , forEach "cells" cells cellKey \cell ->
+               let
+                 x = Int.toNumber cell.col * cfg.cellSize
+                 y = Int.toNumber cell.row * cfg.cellSize
+@@ -484,13 +484,13 @@ chessBoardTreeNested cfg rows =
+               ] []
+ 
+           -- NESTED FOLDS: rows → cells
+-          , forEach "rows" Group rows (\r -> "row-" <> show r.rowIndex) \row ->
++          , forEach "rows" rows (\r -> "row-" <> show r.rowIndex) \row ->
+               let y = Int.toNumber row.rowIndex * cfg.cellSize
+               in elem Group
+                   [ thunkedStr "transform" ("translate(0," <> show y <> ")")
+                   ]
+                   [ -- Inner fold: cells within this row
+-                    forEach "cells" Group row.cells (\c -> show c.row <> "-" <> show c.col) \cell ->
++                    forEach "cells" row.cells (\c -> show c.row <> "-" <> show c.col) \cell ->
+                       let x = Int.toNumber cell.col * cfg.cellSize
+                       in elem Group
+                           [ thunkedStr "transform" ("translate(" <> show x <> ",0)")
+@@ -604,7 +604,7 @@ boardTreeWithTiles cfg _ =
+               []  -- Could add grid lines here
+ 
+           -- Cells with bonus labels and tiles
+-          , forEach "cells" Group cells cellKey \cell ->
++          , forEach "cells" cells cellKey \cell ->
+               let
+                 x = Int.toNumber cell.col * cfg.cellSize
+                 y = Int.toNumber cell.row * cfg.cellSize
+@@ -762,12 +762,12 @@ scrabbleBoardTreeNested cfg rows =
+               ] []
+ 
+           -- NESTED FOLDS: rows → cells
+-          , forEach "rows" Group rows (\r -> "row-" <> show r.rowIndex) \row ->
++          , forEach "rows" rows (\r -> "row-" <> show r.rowIndex) \row ->
+               let y = Int.toNumber row.rowIndex * cfg.cellSize
+               in elem Group
+                   [ thunkedStr "transform" ("translate(0," <> show y <> ")")
+                   ]
+-                  [ forEach "cells" Group row.cells (\c -> show c.row <> "-" <> show c.col) \cell ->
++                  [ forEach "cells" row.cells (\c -> show c.row <> "-" <> show c.col) \cell ->
+                       let
+                         x = Int.toNumber cell.col * cfg.cellSize
+                         tileInset = 2.0
+diff --git a/selection/src/Examples/GroupedBarChart.purs b/selection/src/Examples/GroupedBarChart.purs
+index 5cf3423..2134716 100644
+--- a/selection/src/Examples/GroupedBarChart.purs
++++ b/selection/src/Examples/GroupedBarChart.purs
+@@ -297,7 +297,7 @@ groupedBarChartTree dims rawData =
+               ]
+ 
+           -- State labels (centered under each group)
+-          , forEach "stateLabels" Group stateGroups (_.state) \stateGroup ->
++          , forEach "stateLabels" stateGroups (_.state) \stateGroup ->
+               let
+                 groupWidth = iWidth / Int.toNumber (Array.length states)
+                 labelX = Int.toNumber stateGroup.stateIndex * groupWidth + groupWidth / 2.0
+@@ -312,12 +312,12 @@ groupedBarChartTree dims rawData =
+                   ] []
+ 
+           -- Bars: outer forEach for state groups, inner forEach for bars
+-          , forEach "stateGroups" Group stateGroups (_.state) \stateGroup ->
++          , forEach "stateGroups" stateGroups (_.state) \stateGroup ->
+               elem Group
+                 [ F.class_ "state-group"
+                 , thunkedStr "data-state" stateGroup.state
+                 ]
+-                [ forEach "bars" Rect stateGroup.bars (\b -> stateGroup.state <> "-" <> b.age) \bar ->
++                [ forEach "bars" stateGroup.bars (\b -> stateGroup.state <> "-" <> b.age) \bar ->
+                     elem Rect
+                       [ thunkedNum "x" bar.x
+                       , thunkedNum "y" bar.y
+@@ -354,7 +354,7 @@ groupedBarChartTree dims rawData =
+                   , staticStr "textContent" "Age Group"
+                   ] []
+               -- Legend items
+-              , forEach "legendItems" Group legendItems (\l -> l.age) \item ->
++              , forEach "legendItems" legendItems (\l -> l.age) \item ->
+                   elem Group
+                     [ thunkedStr "transform" ("translate(0," <> show (Int.toNumber item.index * 18.0 + 14.0) <> ")")
+                     ]
+diff --git a/selection/src/Examples/MapDiagram.purs b/selection/src/Examples/MapDiagram.purs
+index f8a519a..69efb32 100644
+--- a/selection/src/Examples/MapDiagram.purs
++++ b/selection/src/Examples/MapDiagram.purs
+@@ -178,7 +178,7 @@ mapDiagramTree cfg m =
+ 
+       -- PROJECTION 1: MapEntries → Arrows
+       -- Each entry (key, value) becomes an arrow path
+-      [ forEachP "arrows" Path (MapEntries m) (\(Tuple k _) -> show k) \entry ->
++      [ forEachP "arrows" (MapEntries m) (\(Tuple k _) -> show k) \entry ->
+           elem Path
+             [ thunkedStr "d" (arrowPath entry)
+             , F.fill "none"
+@@ -189,7 +189,7 @@ mapDiagramTree cfg m =
+ 
+       -- PROJECTION 2: MapKeys → Domain Nodes
+       -- Each key becomes a node in the domain box
+-      , forEachP "keys" Group (MapKeys m) show \key ->
++      , forEachP "keys" (MapKeys m) show \key ->
+           elem Group
+             [ thunkedStr "transform" ("translate(" <> show (leftBoxX + cfg.boxWidth - 20.0) <> "," <> show (keyY (show key)) <> ")")
+             ]
+@@ -212,7 +212,7 @@ mapDiagramTree cfg m =
+       -- PROJECTION 3: MapValues → Codomain Nodes
+       -- Each unique value becomes a node in the codomain box
+       -- Note: MapValues auto-deduplicates - multiple keys → same value = one node
+-      , forEachP "values" Group (MapValues m) show \value ->
++      , forEachP "values" (MapValues m) show \value ->
+           elem Group
+             [ thunkedStr "transform" ("translate(" <> show (rightBoxX + 20.0) <> "," <> show (valueY (show value)) <> ")")
+             ]
+diff --git a/selection/src/Examples/MetaHATS.purs b/selection/src/Examples/MetaHATS.purs
+index 2287818..5e0e939 100644
+--- a/selection/src/Examples/MetaHATS.purs
++++ b/selection/src/Examples/MetaHATS.purs
+@@ -20,8 +20,8 @@ import Data.Array as Array
+ import Data.Int as Int
+ import Data.Maybe (Maybe(..))
+ import Hylograph.HATS.Friendly as F
+-import Hylograph.HATS (Tree(..), Attr(..), Enumeration(..), Assembly(..), runSomeFold, elem, staticStr, staticNum)
+-import Hylograph.Internal.Element.Types (ElementType(..))
++import Hylograph.HATS (Tree(..), runLazy, Attr(..), Provenance(..), Enumeration(..), runSomeFold, elem, staticStr, staticNum)
++import Hylograph.Element.Types (ElementType(..))
+ 
+ -- =============================================================================
+ -- Configuration
+@@ -58,9 +58,17 @@ newtype Layout = Layout
+   , childLayouts :: Array Layout
+   }
+ 
++asGroup :: Array Tree -> Tree
++asGroup trees = Elem { elemType: Group, attrs: [], children: trees, behaviors: [] }
++
+ -- | Compute layout for a HATS tree
+ computeLayout :: MetaConfig -> Tree -> Layout
+ computeLayout cfg = case _ of
++  -- A fragment is drawn in this diagram as the group it used to be.
++  Fragment trees -> computeLayout cfg (asGroup trees)
++
++  MkLazy someLazy -> computeLayout cfg (runLazy someLazy)
++
+   Empty ->
+     Layout { width: 0.0, height: 0.0, childLayouts: [] }
+ 
+@@ -84,9 +92,6 @@ computeLayout cfg = case _ of
+           FromArray arr -> case Array.head arr of
+             Just sample -> Just (computeLayout cfg (spec.template sample))
+             Nothing -> Nothing
+-          WithContext arr -> case Array.head arr of
+-            Just sample -> Just (computeLayout cfg (spec.template sample.datum))
+-            Nothing -> Nothing
+           FromTree _ -> Nothing  -- Can't easily get sample from tree
+ 
+         -- Layout depends on whether we have template structure
+@@ -150,6 +155,10 @@ renderTree cfg x y tree layout = renderTreeWithRepetition cfg x y tree layout No
+ -- | Internal: render with optional repetition context
+ renderTreeWithRepetition :: MetaConfig -> Number -> Number -> Tree -> Layout -> Maybe Int -> Tree
+ renderTreeWithRepetition cfg x y tree (Layout layout) mRepetition = case tree of
++  Fragment trees -> renderTreeWithRepetition cfg x y (asGroup trees) (Layout layout) mRepetition
++
++  MkLazy someLazy -> renderTreeWithRepetition cfg x y (runLazy someLazy) (Layout layout) mRepetition
++
+   Empty ->
+     elem Group [] []
+ 
+@@ -174,7 +183,7 @@ renderTreeWithRepetition cfg x y tree (Layout layout) mRepetition = case tree of
+       let
+         nodeY = y - cfg.foldHeight / 2.0
+         enumStr = showEnumeration spec.enumerate
+-        assemblyStr = showAssembly spec.assemble
++        assemblyStr = "Siblings"
+         innerCount = enumerationCount spec.enumerate
+         templateX = x + cfg.nodeWidth + cfg.horizontalGap
+ 
+@@ -188,7 +197,6 @@ renderTreeWithRepetition cfg x y tree (Layout layout) mRepetition = case tree of
+         -- Try to get template tree by applying to sample datum
+         mTemplateTree = case spec.enumerate of
+           FromArray arr -> map spec.template (head arr)
+-          WithContext arr -> map (\s -> spec.template s.datum) (head arr)
+           FromTree _ -> Nothing
+ 
+         -- Get template layout from childLayouts (computed earlier)
+@@ -583,7 +591,7 @@ showElementType = case _ of
+   SVG -> "SVG"
+   Defs -> "Defs"
+   LinearGradient -> "Gradient"
+-  RadialGradient -> "RadialGradient"
++  RadialGradient -> "Gradient"
+   Stop -> "Stop"
+   PatternFill -> "Pattern"
+   Title -> "Title"
+@@ -621,19 +629,12 @@ showEnumeration :: forall a. Enumeration a -> String
+ showEnumeration = case _ of
+   FromArray _ -> "Array"
+   FromTree _ -> "Tree"
+-  WithContext _ -> "Context"
+ 
+ -- | Get count from enumeration (if available)
+ enumerationCount :: forall a. Enumeration a -> Maybe Int
+ enumerationCount = case _ of
+   FromArray arr -> Just (length arr)
+   FromTree _ -> Nothing  -- Can't easily count tree nodes
+-  WithContext arr -> Just (length arr)
+-
+-showAssembly :: Assembly -> String
+-showAssembly = case _ of
+-  Siblings -> "Siblings"
+-  Nested -> "Nested"
+ 
+ -- | Extract a semantic label from attributes.
+ -- | Prefers "data-label", falls back to "class", then Nothing.
+@@ -643,10 +644,10 @@ extractLabel attrs =
+     findAttr :: String -> Array Attr -> Maybe String
+     findAttr name arr = case Array.uncons arr of
+       Nothing -> Nothing
+-      Just { head: StaticAttr n v, tail }
++      Just { head: Attr Constant n v, tail }
+         | n == name -> Just v
+         | otherwise -> findAttr name tail
+-      Just { tail } -> findAttr name tail  -- Skip ThunkedAttr
++      Just { tail } -> findAttr name tail  -- Skip attributes from the datum
+   in
+     case findAttr "data-label" attrs of
+       Just label -> Just label
+@@ -658,8 +659,8 @@ type AttrCounts = { static :: Int, thunked :: Int }
+ countAttrs :: Array Attr -> AttrCounts
+ countAttrs = foldl go { static: 0, thunked: 0 }
+   where
+-  go acc (StaticAttr _ _) = acc { static = acc.static + 1 }
+-  go acc (ThunkedAttr _ _) = acc { thunked = acc.thunked + 1 }
++  go acc (Attr Constant _ _) = acc { static = acc.static + 1 }
++  go acc (Attr FromDatum _ _) = acc { thunked = acc.thunked + 1 }
+ 
+ -- | Format attribute counts as compact string
+ -- | e.g., "4s 2λ" for 4 static, 2 thunked
+diff --git a/selection/src/Examples/RailroadDiagram.purs b/selection/src/Examples/RailroadDiagram.purs
+index 9b311f9..eb9db60 100644
+--- a/selection/src/Examples/RailroadDiagram.purs
++++ b/selection/src/Examples/RailroadDiagram.purs
+@@ -304,7 +304,7 @@ renderSequence cfg startX railY items =
+     positionedItems = computePositionedSequence cfg startX railY items
+   in
+     -- forEach over positioned items (fold phase via HATS)
+-    forEach "sequence" Group positionedItems (\p -> show p.index) \pos ->
++    forEach "sequence" positionedItems (\p -> show p.index) \pos ->
+       elem Group []
+         [ renderGrammar cfg pos.x railY pos.grammar
+         -- Connecting line to next (if not last)
+@@ -370,7 +370,7 @@ renderChoice cfg x railY items =
+     nearRail branchY = abs (branchY - railY) < cfg.cornerRadius
+   in
+     -- forEach over positioned branches (fold phase via HATS)
+-    forEach "alternatives" Group positionedBranches (\b -> show b.index) \branch ->
++    forEach "alternatives" positionedBranches (\b -> show b.index) \branch ->
+       elem Group []
+         [ -- Entry curve/line to branch
+           if nearRail branch.branchY
+diff --git a/selection/src/TreePretty.purs b/selection/src/TreePretty.purs
+index a7d60ff..4b70457 100644
+--- a/selection/src/TreePretty.purs
++++ b/selection/src/TreePretty.purs
+@@ -10,8 +10,8 @@ import Data.Foldable (foldMap)
+ import Data.Maybe (Maybe(..), fromMaybe)
+ import Data.String.CodeUnits as SCU
+ import Data.String.Common (toUpper)
+-import Hylograph.HATS (Tree(..), Attr(..), Enumeration(..), Assembly(..), runSomeFold)
+-import Hylograph.Internal.Element.Types (ElementType(..))
++import Hylograph.HATS (Tree(..), runLazy, Attr(..), Provenance(..), Enumeration(..), runSomeFold)
++import Hylograph.Element.Types (ElementType(..))
+ 
+ -- | Pretty-print a Tree as HATS pseudo-code
+ prettyTree :: Tree -> String
+@@ -19,6 +19,8 @@ prettyTree = go 0
+   where
+   go :: Int -> Tree -> String
+   go _ Empty = ""
++  go indent (Fragment trees) = foldMap (go indent) trees
++  go indent (MkLazy someLazy) = go indent (runLazy someLazy)
+ 
+   go indent (Elem node) =
+     let
+@@ -44,13 +46,11 @@ prettyTree = go 0
+     runSomeFold someFold \spec ->
+       let
+         ind = indentStr indent
+-        elemType = showElemType spec.elementType
+         countStr = case spec.enumerate of
+           FromArray arr -> show (length arr)
+-          WithContext arr -> show (length arr)
+           FromTree _ -> "n"
+       in
+-        ind <> "forEach \"" <> spec.name <> "\" " <> elemType <> " data  -- ×" <> countStr <> "\n" <>
++        ind <> "forEach \"" <> spec.name <> "\" data  -- ×" <> countStr <> "\n" <>
+         ind <> "  \\datum -> ... -- template\n"
+ 
+   indentStr :: Int -> String
+@@ -138,13 +138,13 @@ joinWith sep arr =
+     Just h, Just t -> h <> foldMap (\s -> sep <> s) t
+ 
+ showAttr :: Attr -> String
+-showAttr (StaticAttr name val) =
++showAttr (Attr Constant name val) =
+   case friendlyName name of
+     Just fn | isNumeric val -> "F." <> fn <> " " <> val
+     Just fn -> "F." <> fn <> " " <> show val
+     Nothing | isNumeric val -> "staticNum \"" <> name <> "\" " <> val
+     Nothing -> "staticStr \"" <> name <> "\" " <> show val
+-showAttr (ThunkedAttr name _) =
++showAttr (Attr FromDatum name _) =
+   case friendlyName name of
+     Just fn -> "thunked" <> titleCase fn <> " datum." <> name
+     Nothing -> "thunked \"" <> name <> "\" datum." <> name
+@@ -201,12 +201,6 @@ showEnum :: forall a. Enumeration a -> String
+ showEnum = case _ of
+   FromArray _ -> "Array"
+   FromTree _ -> "Tree"
+-  WithContext _ -> "Context"
+-
+--- | Show assembly type
+-showAssembly :: Assembly -> String
+-showAssembly Siblings = "Siblings"
+-showAssembly Nested = "Nested"
+ 
+ -- | Trim leading whitespace (no stdlib equivalent)
+ foreign import trimStart :: String -> String
+diff --git a/sigil-hats/src/ClassGrid/Component.purs b/sigil-hats/src/ClassGrid/Component.purs
+index 2341109..d7ff468 100644
+--- a/sigil-hats/src/ClassGrid/Component.purs
++++ b/sigil-hats/src/ClassGrid/Component.purs
+@@ -142,7 +142,7 @@ renderContainer = do
+ -- | Static group labels at each cell center.
+ groupLabels :: HATS.Tree
+ groupLabels =
+-  HATS.forEach "labels" Text (0 .. 7) show \g ->
++  HATS.forEach "labels" (0 .. 7) show \g ->
+     HATS.elem Text
+       [ F.attr "textContent" (groupLabel g)
+       , F.x (groupCenterX g)
+@@ -228,7 +228,7 @@ renderGrid :: Array ClassNode -> Effect Unit
+ renderGrid nodes = do
+   -- Edges
+   let edges = enrichEdges nodes
+-      edgesTree = HATS.forEach "edges" Line edges _.key \e ->
++      edgesTree = HATS.forEach "edges" edges _.key \e ->
+         HATS.elem Line
+           [ F.x1 e.sx, F.y1 e.sy
+           , F.x2 e.tx, F.y2 e.ty
+@@ -241,7 +241,7 @@ renderGrid nodes = do
+ 
+   -- Nodes
+   let enriched = enrichNodes nodes
+-      nodesTree = HATS.forEach "nodes" Group enriched nodeKey \en ->
++      nodesTree = HATS.forEach "nodes" enriched nodeKey \en ->
+         let cw = en.info.width + cardPad * 2.0
+             ch = en.info.height + cardPad * 2.0
+         in HATS.withBehaviors
+diff --git a/simulation/src/ForcePlayground/Component.purs b/simulation/src/ForcePlayground/Component.purs
+index 1bb06bf..7500fd7 100644
+--- a/simulation/src/ForcePlayground/Component.purs
++++ b/simulation/src/ForcePlayground/Component.purs
+@@ -39,7 +39,7 @@ import Halogen.Svg.Attributes as SA
+ import Halogen.Svg.Attributes.Path as SP
+ import Halogen.Svg.Elements as SE
+ import Data.Number (cos, pi, sin, sqrt)
+-import Hylograph.Transform (clearContainer)
++import Hylograph.HATS.InterpreterTick (clearContainer)
+ import ForcePlayground.Model (NetworkModel, fromGeneratedGraph)
+ import ForcePlayground.Simple as Simple
+ import ForcePlayground.Simple (ForceId(..), NetworkSimulationHandle, ExitingNode, renderSVGContainer, renderScene, buildSceneData)
+diff --git a/simulation/src/ForcePlayground/Simple.purs b/simulation/src/ForcePlayground/Simple.purs
+index 795b771..f4e0880 100644
+--- a/simulation/src/ForcePlayground/Simple.purs
++++ b/simulation/src/ForcePlayground/Simple.purs
+@@ -399,7 +399,7 @@ nodeRadius node =
+ -- | Create nodes tree with transition-aware visual properties and drag behavior
+ createNodesTree :: SceneData -> HTree.Tree
+ createNodesTree scene =
+-  HATS.forEach "nodes" Circle scene.nodes nodeKey \rn ->
++  HATS.forEach "nodes" scene.nodes nodeKey \rn ->
+     HATS.withBehaviors
+       [ HATS.onDrag (simulationDragNested simulationId) ]
+     $ HATS.elem Circle
+@@ -420,7 +420,7 @@ createNodesTree scene =
+ -- | Create links tree with rich visual encoding
+ createLinksTree :: SceneData -> HTree.Tree
+ createLinksTree scene =
+-  HATS.forEach "links" Line scene.links linkKey \lnk ->
++  HATS.forEach "links" scene.links linkKey \lnk ->
+     HATS.elem Line
+       [ F.x1 lnk.source.x
+       , F.y1 lnk.source.y

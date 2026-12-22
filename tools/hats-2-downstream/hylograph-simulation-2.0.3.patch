@@ -1,0 +1,22 @@
+--- hylograph-simulation-2.0.3/src/Hylograph/ForceEngine/Core.purs	1970-01-01 01:00:00
++++ libs/hylograph-simulation/src/Hylograph/ForceEngine/Core.purs	2026-12-22 12:11:56
+@@ -78,7 +78,7 @@
+ import Hylograph.Forces.Node as PureNode
+ import Hylograph.Forces.Random as Random
+ import Hylograph.Forces.Tick as Tick
+-import Hylograph.Interaction.Pointer as Pointer
++import Hylograph.HATS.Drag as Pointer
+ import Web.DOM.Element (Element)
+ 
+ -- =============================================================================
+--- hylograph-simulation-2.0.3/src/Hylograph/Simulation/HATS.purs	1970-01-01 01:00:00
++++ libs/hylograph-simulation/src/Hylograph/Simulation/HATS.purs	2026-12-22 12:11:56
+@@ -17,7 +17,7 @@
+ -- | import Hylograph.Simulation.HATS (tickUpdate)
+ -- |
+ -- | -- Build your tree with forEach (keyed)
+--- | nodesTree = forEach "nodes" Group nodes (\n -> show n.id) nodeTemplate
++-- | nodesTree = forEach "nodes" nodes (\n -> show n.id) nodeTemplate
+ -- |
+ -- | -- Initial render creates elements with full HATS tree
+ -- | void $ rerender "#container" nodesTree
