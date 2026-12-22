@@ -68,13 +68,10 @@ commit over copies of one database, the outputs are the same line for line
 
 ## Les Misérables
 
-`lesmis/` is the classic force-directed graph as a new page on 2.0, written
-to test drag, which Minard does not have: HATS `onZoom` for zoom and pan,
-the simulation patch's `attachPinningDrag` for drag and pin, one HATS tree
-rerendered each tick. It is a demo package for the demos workspace (it
-takes hylograph-simulation with the patch above). `lesmis-check.mjs <url>`
-checks zoom, pan, drag, drag while zoomed, pin, unpin and hover with real
-pointer events: 17 of 17.
+The classic force-directed graph as a page on 2.0, written to test drag,
+which Minard does not have. It takes the simulation library, so it lives in
+that repository (`examples/lesmis`, with `lesmis-check.mjs`), not here: a
+package under this repository would join its workspace and break its build.
 
 ## Call sites
 
