@@ -33,7 +33,7 @@ type Bar = { label :: String, value :: Number }
 barChart :: Array Bar -> Tree
 barChart bars =
   elem SVG [ F.viewBox 0.0 0.0 400.0 300.0 ]
-    [ forEach "bars" Rect (mapWithIndex (\i bar -> { i, bar }) bars) _.bar.label \d ->
+    [ forEach "bars" (mapWithIndex (\i bar -> { i, bar }) bars) _.bar.label \d ->
         elem Rect
           [ F.x (toNumber d.i * 50.0)
           , F.y (300.0 - d.bar.value)

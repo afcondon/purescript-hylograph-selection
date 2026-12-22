@@ -102,7 +102,7 @@ import Hylograph.HATS (forEach, thunkedNum, thunkedStr)
 
 scatterPoints :: Array { id :: String, x :: Number, y :: Number, color :: String } -> Tree
 scatterPoints points =
-  forEach "dots" Circle points _.id \pt ->
+  forEach "dots" points _.id \pt ->
     elem Circle
       [ thunkedNum "cx" pt.x       -- datum-derived: use thunked*
       , thunkedNum "cy" pt.y
@@ -181,7 +181,7 @@ All behavior constructors live in `Hylograph.HATS`. Attach them with `withBehavi
 ----
 import Hylograph.HATS (withBehaviors, onMouseEnter, onMouseLeave, onClick)
 
-forEach "items" Circle items _.id \item ->
+forEach "items" items _.id \item ->
   withBehaviors
     [ onClick (callbacks.onSelect item.id)
     , onMouseEnter (callbacks.onHover item.id)
@@ -201,7 +201,7 @@ For linked views where hovering in one highlights across all:
 import Hylograph.HATS (onCoordinatedHighlight)
 import Hylograph.Internal.Behavior.Types (HighlightClass(..))
 
-forEach "nodes" Circle nodes _.id \node ->
+forEach "nodes" nodes _.id \node ->
   withBehaviors
     [ onCoordinatedHighlight
         { identify: node.name
