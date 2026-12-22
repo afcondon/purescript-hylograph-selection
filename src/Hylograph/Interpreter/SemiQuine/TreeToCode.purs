@@ -14,7 +14,7 @@ import Prelude
 import Data.Array (concat, concatMap, drop, head, length, mapWithIndex, null, replicate) as Array
 import Data.Maybe (Maybe(..), isJust)
 import Data.String (joinWith) as String
-import Hylograph.HATS (Tree(..), Attr(..), Provenance(..), Enumeration(..), runSomeFold)
+import Hylograph.HATS (Tree(..), runLazy, Attr(..), Provenance(..), Enumeration(..), runSomeFold)
 import Hylograph.Element.Types (ElementType(..))
 
 -- | Convert a HATS Tree to PureScript code
@@ -72,6 +72,8 @@ treeLines tree indentLevel = case tree of
         , indent (indentLevel + 1) <> ", template: \\d ->" <> gupCode
         ] <> templateCode <>
         [ indent (indentLevel + 1) <> "}" ]
+
+  MkLazy someLazy -> treeLines (runLazy someLazy) indentLevel
 
   Fragment trees ->
     [ indent indentLevel <> "siblings"

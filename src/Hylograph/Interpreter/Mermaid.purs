@@ -26,7 +26,7 @@ import Data.String.Common (replaceAll)
 import Data.String.Pattern (Pattern(..), Replacement(..))
 import Data.Tuple (Tuple(..))
 import Effect (Effect)
-import Hylograph.HATS (Tree(..), Attr(..), Provenance(..), Enumeration(..), runSomeFold)
+import Hylograph.HATS (Tree(..), runLazy, Attr(..), Provenance(..), Enumeration(..), runSomeFold)
 import Hylograph.Element.Types (ElementType(..))
 
 -- | Node ID for tracking connections in Mermaid diagram
@@ -180,6 +180,8 @@ renderTree tree parentId = case tree of
           pure unit
 
       pure foldId
+
+  MkLazy someLazy -> renderTree (runLazy someLazy) parentId
 
   -- A fragment's trees hang from the fragment's parent. With no parent to
   -- answer for them, the first stands for all.

@@ -27,7 +27,7 @@ import Effect (Effect)
 import Effect.Console (log)
 import Effect.Exception (throw)
 import Hylograph.Element.Types (ElementType(..), RenderContext(..))
-import Hylograph.HATS (GUPSpec, Tree, elem, forEach, forEachWithGUP, staticStr)
+import Hylograph.HATS (GUPSpec, Tree, elem, forEach, forEachWithGUP, lazy, staticStr)
 import Hylograph.HATS.Scene (ChildPatch(..), ItemPatch(..), Scene, diff, patch, patchSize, resolve, sameScenes, settle, showScenes)
 import Hylograph.HATS.Scene as Scene
 import Hylograph.HATS.Schemes as Schemes
@@ -143,6 +143,21 @@ phasesOf = case _ of
 sceneFrom :: Int -> Array Scene
 sceneFrom seed = (resolve SVGContext (toTree (genElement 3 seed).value)).scenes
 
+-- | The same tree with every element made by `lazy`, from the shape itself:
+-- | one function, and the shape's own value as its argument.
+toLazyTree :: Shape -> Tree
+toLazyTree shape = lazy lazily shape
+
+lazily :: Shape -> Tree
+lazily = case _ of
+  Element kind attrs children -> elem kind (map (\(Tuple name value) -> staticStr name value) attrs) (map toLazyTree children)
+  other -> toTree other
+
+isKeptWhole :: Scene.Patch -> Boolean
+isKeptWhole p = case p.children of
+  [ KeepMemo _ ] -> true
+  _ -> false
+
 -- ============================================================================
 -- The properties
 -- ============================================================================
@@ -163,6 +178,24 @@ runTests = do
       (sameScenes byHand.scenes byScheme.scenes && byHand.problems == byScheme.problems)
       (showScenes byHand.scenes <> "\nas a cata:\n" <> showScenes byScheme.scenes)
   log ("  ✓ " <> show (Array.length seeds) <> " random trees: resolve as a cata gives the same scene and problems")
+  -- A tree with `lazy` at every element says what the tree without says;
+  -- drawn again from the same values it is kept whole, and nothing is made.
+  for_ seeds \seed -> do
+    let shape = (genElement 3 seed).value
+    let other = (genElement 3 (seed + 7919)).value
+    let plain = (resolve SVGContext (toTree shape)).scenes
+    let lazily = (resolve SVGContext (toLazyTree shape)).scenes
+    let again = (resolve SVGContext (toLazyTree shape)).scenes
+    let otherwise_ = (resolve SVGContext (toLazyTree other)).scenes
+    check ("seed " <> show seed <> ": a lazy tree resolves to what the plain tree resolves to") (sameScenes plain lazily) (showScenes lazily)
+    check ("seed " <> show seed <> ": drawn again from the same values, a lazy tree is kept whole")
+      (isKeptWhole (diff lazily again) && patchSize (diff lazily again) == 0)
+      (showScenes lazily)
+    check ("seed " <> show seed <> ": patching a lazy scene with the diff gives the second")
+      (sameScenes (settle (patch (diff lazily otherwise_) lazily)) (resolve SVGContext (toTree other)).scenes)
+      (showScenes (settle (patch (diff lazily otherwise_) lazily)))
+  log ("  ✓ " <> show (Array.length seeds) <> " random trees made lazy: the same scene; kept whole when drawn again; patched to another")
+
   -- `<>` on trees is a lawful monoid, and draws no element of its own.
   for_ (Array.range 1 100) \seed -> do
     let tree n = toTree (genElement 2 (seed + n)).value
@@ -268,3 +301,4 @@ innerJoinItems p = case p.children of
     UpdateItem update -> "update " <> show update.old
     ReplaceItem replace -> "replace " <> show replace.old
     ExitItem exit -> "exit " <> show exit.old
+    KeepItem keep -> "keep " <> show keep.old

@@ -10,7 +10,7 @@ import Data.Foldable (foldMap)
 import Data.Maybe (Maybe(..), fromMaybe)
 import Data.String.CodeUnits as SCU
 import Data.String.Common (toUpper)
-import Hylograph.HATS (Tree(..), Attr(..), Provenance(..), Enumeration(..), runSomeFold)
+import Hylograph.HATS (Tree(..), runLazy, Attr(..), Provenance(..), Enumeration(..), runSomeFold)
 import Hylograph.Element.Types (ElementType(..))
 
 -- | Pretty-print a Tree as HATS pseudo-code
@@ -20,6 +20,7 @@ prettyTree = go 0
   go :: Int -> Tree -> String
   go _ Empty = ""
   go indent (Fragment trees) = foldMap (go indent) trees
+  go indent (MkLazy someLazy) = go indent (runLazy someLazy)
 
   go indent (Elem node) =
     let

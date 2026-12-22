@@ -102,13 +102,13 @@ resolving layer context = case layer of
   FoldF fold -> runSomeFoldF fold \spec ->
     let
       keyed = map (\datum -> { key: spec.keyFn datum, datum }) (Scene.runEnumeration spec.enumerate)
-      distinct = Array.nubBy (comparing _.key) keyed
+      distinct = Scene.firstOfEachKey keyed
       duplicates = Array.length keyed - Array.length distinct
       resolved = distinct <#> \{ key, datum } ->
         let
           template = spec.template datum context
         in
-          { item: { key, exiting: false, datum: Scene.toDatum datum, mark: Scene.itemMark context template.scenes }
+          { item: { key, exiting: false, datum: Scene.toDatum datum, same: Nothing, mark: pure (Scene.itemMark context template.scenes) }
           , problems: template.problems
           }
     in

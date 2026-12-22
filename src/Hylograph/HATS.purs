@@ -41,6 +41,10 @@ module Hylograph.HATS
   , fold
   , empty
   , siblings
+  , lazy
+  , SomeLazy
+  , runSomeLazy
+  , runLazy
   , parts
   -- Convenience combinators
   , forEach
@@ -84,6 +88,7 @@ module Hylograph.HATS
 
 import Matryoshka.Class.Corecursive (class Corecursive)
 import Matryoshka.Class.Recursive (class Recursive)
+import Matryoshka.Class.Recursive (project) as Recursive
 import Prelude
 
 import Data.Array as Array
@@ -125,6 +130,9 @@ data Tree
 
   -- | Several trees side by side, with no element of their own (see `siblings`).
   | Fragment (Array Tree)
+
+  -- | A tree not yet made: a function and its argument (see `lazy`).
+  | MkLazy SomeLazy
 
   | Empty
 
@@ -202,6 +210,8 @@ instance Recursive Tree TreeF where
     Elem spec -> ElemF spec
     MkFold someFold -> runSomeFold someFold \spec -> FoldF (mkSomeFoldF spec)
     Fragment trees -> FragmentF trees
+    -- A scheme sees through `lazy`: the layer is that of the tree it makes.
+    MkLazy someLazy -> Recursive.project (runLazy someLazy)
     Empty -> EmptyF
 
 instance Corecursive Tree TreeF where
@@ -383,6 +393,40 @@ siblings trees = case Array.concatMap parts trees of
   [ tree ] -> tree
   several -> Fragment several
 
+-- | A tree that is made only when it has to be.
+-- |
+-- | `lazy view model` draws what `view model` draws. On a redraw, if both
+-- | `view` and `model` are the very same values as last time (compared by
+-- | reference, not by content), `view` is not called and nothing under it
+-- | is looked at: what was drawn is kept.
+-- |
+-- | So it pays when two things hold:
+-- |
+-- |   * `view` is one function value across renders: a top-level
+-- |     definition, not a lambda written at the call (which is a new
+-- |     function every time);
+-- |   * `model` is kept between renders when it has not changed, not
+-- |     rebuilt as an equal copy.
+-- |
+-- | As a fold's template, `\item -> lazy itemView item`, it makes each
+-- | unchanged item free. Folds inside a lazy tree are matched among
+-- | themselves: a lazy tree is its own scope for fold names.
+-- |
+-- | `view` must depend on nothing but `model`. If it reads anything else
+-- | that changes, the drawing goes stale and nothing will say so.
+lazy :: forall a. (a -> Tree) -> a -> Tree
+lazy function argument = MkLazy (SomeLazy (\k -> k { function, argument }))
+
+-- | A function and its argument, the argument's type packed away.
+newtype SomeLazy = SomeLazy (forall r. (forall a. { function :: a -> Tree, argument :: a } -> r) -> r)
+
+runSomeLazy :: forall r. SomeLazy -> (forall a. { function :: a -> Tree, argument :: a } -> r) -> r
+runSomeLazy (SomeLazy f) k = f k
+
+-- | Make the tree.
+runLazy :: SomeLazy -> Tree
+runLazy someLazy = runSomeLazy someLazy \spec -> spec.function spec.argument
+
 -- | The trees a tree stands for where it is put: a fragment's own, none
 -- | for `Empty`, otherwise itself.
 parts :: Tree -> Array Tree
@@ -557,6 +601,7 @@ withBehaviors bs = case _ of
     MkFold $ mkSomeFold spec
       { template = \datum -> withBehaviors bs (spec.template datum) }
   Fragment trees -> Fragment (map (withBehaviors bs) trees)
+  MkLazy someLazy -> withBehaviors bs (runLazy someLazy)
   Empty -> Empty
 
 -- ============================================================================

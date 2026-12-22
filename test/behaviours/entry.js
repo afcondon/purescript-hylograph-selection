@@ -653,4 +653,65 @@ window.scenarios = {
     render(tree());
     return drawn().map((d) => d[2].map((child) => child[1].find((a) => a.startsWith('id='))));
   },
+
+  // Hylograph 2.0, `lazy`: a tree is made only when its function or its
+  // argument is not the one it was made from before.
+  lazySubtree() {
+    fresh();
+    let calls = 0;
+    const legend = (model) => { calls++; return HATS.elem(Element.Group.value)([HATS.staticStr('id')('legend')])(model.labels.map((label) => HATS.elem(Text)([HATS.staticStr('id')(`l-${label}`), HATS.staticStr('textContent')(label)])([]))); };
+    const tree = (model, r) => svg([HATS.elem(Circle)([HATS.staticStr('id')('dot'), HATS.staticNum('r')(r)])([]), HATS.lazy(legend)(model)]);
+    const first = { labels: ['a', 'b'] };
+    render(tree(first, 1));
+    const node = document.getElementById('l-a');
+    render(tree(first, 2));
+    render(tree(first, 3));
+    const sameModel = { calls, r: document.getElementById('dot').getAttribute('r'), kept: document.getElementById('l-a') === node };
+    render(tree({ labels: ['a', 'c'] }, 4));
+    return { sameModel, newModel: { calls, labels: Array.from(document.querySelectorAll('#legend text')).map((t) => t.textContent), kept: document.getElementById('l-a') === node } };
+  },
+
+  // As a fold's template: an item whose datum is the very same value is not
+  // made again; one whose datum is new is. No wrapper is drawn round it.
+  lazyItems(count) {
+    fresh();
+    let calls = 0;
+    const view = (item) => { calls++; return HATS.elem(Circle)([HATS.staticNum('cx')(item.x), HATS.staticNum('r')(2)])([]); };
+    const tree = (items) => svg([HATS.forEach('dots')(items)((item) => item.key)((item) => HATS.lazy(view)(item))]);
+    const items = Array.from({ length: count }, (_, i) => ({ key: `k${i}`, x: i }));
+    render(tree(items));
+    const afterFirst = calls;
+    const element = document.querySelector('[data-hats-key=k7]');
+    render(tree(items.slice()));
+    const afterSame = calls;
+    const changed = items.slice();
+    changed[7] = { key: 'k7', x: 700 };
+    changed.pop();
+    changed.unshift({ key: 'new', x: -1 });
+    render(tree(changed));
+    const keys = Array.from(document.querySelectorAll('svg > *')).map((el) => el.getAttribute('data-hats-key'));
+    return {
+      afterFirst, afterSame, afterOneChangedOneNew: calls,
+      tag: element.localName, parentTag: element.parentNode.localName,
+      kept: document.querySelector('[data-hats-key=k7]') === element, cx: element.getAttribute('cx'),
+      drawn: keys.length, firstKeys: keys.slice(0, 3), lastKey: keys[keys.length - 1],
+    };
+  },
+
+  // A lazy item that leaves with an exit phase and comes back: it is drawn
+  // as its template says, not left as its exit left it.
+  lazyItemReturns() {
+    fresh();
+    const view = (item) => HATS.elem(Circle)([HATS.staticNum('r')(4)])([]);
+    const a = { key: 'a' }, b = { key: 'b' };
+    const tree = (items) => svg([HATS.forEachWithGUP('dots')(items)((item) => item.key)((item) => HATS.lazy(view)(item))(
+      { enter: noPhase, update: noPhase, exit: phase([HATS.staticNum('r')(0)], 100) })]);
+    render(tree([a, b]));
+    const result = render(tree([b]));
+    tickOnce(result, 50);
+    const whileLeaving = document.querySelector('[data-hats-key=a]').getAttribute('r');
+    tickToTheEnd(render(tree([a, b])));
+    const el = document.querySelector('[data-hats-key=a]');
+    return { whileLeaving, r: el && el.getAttribute('r'), drawn: document.querySelectorAll('circle').length };
+  },
 };

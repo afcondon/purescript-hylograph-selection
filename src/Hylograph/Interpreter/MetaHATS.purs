@@ -20,7 +20,7 @@ import Data.Array as Array
 import Data.Int as Int
 import Data.Maybe (Maybe(..))
 import Hylograph.HATS.Friendly as F
-import Hylograph.HATS (Tree(..), Attr(..), Provenance(..), Enumeration(..), runSomeFold, elem, staticStr, staticNum)
+import Hylograph.HATS (Tree(..), runLazy, Attr(..), Provenance(..), Enumeration(..), runSomeFold, elem, staticStr, staticNum)
 import Hylograph.Element.Types (ElementType(..))
 
 -- =============================================================================
@@ -66,6 +66,8 @@ computeLayout :: MetaConfig -> Tree -> Layout
 computeLayout cfg = case _ of
   -- A fragment is drawn in this diagram as the group it used to be.
   Fragment trees -> computeLayout cfg (asGroup trees)
+
+  MkLazy someLazy -> computeLayout cfg (runLazy someLazy)
 
   Empty ->
     Layout { width: 0.0, height: 0.0, childLayouts: [] }
@@ -154,6 +156,8 @@ renderTree cfg x y tree layout = renderTreeWithRepetition cfg x y tree layout No
 renderTreeWithRepetition :: MetaConfig -> Number -> Number -> Tree -> Layout -> Maybe Int -> Tree
 renderTreeWithRepetition cfg x y tree (Layout layout) mRepetition = case tree of
   Fragment trees -> renderTreeWithRepetition cfg x y (asGroup trees) (Layout layout) mRepetition
+
+  MkLazy someLazy -> renderTreeWithRepetition cfg x y (runLazy someLazy) (Layout layout) mRepetition
 
   Empty ->
     elem Group [] []

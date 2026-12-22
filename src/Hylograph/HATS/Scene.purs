@@ -26,6 +26,11 @@ module Hylograph.HATS.Scene
   , MarkOf
   , ItemOf
   , JoinOf
+  , MemoOf
+  , Sameness
+  , Reference
+  , sameAs
+  , itemHandle
   , Scene
   , Attrs
   , Datum
@@ -36,6 +41,7 @@ module Hylograph.HATS.Scene
   , runEnumeration
   , gather
   , itemMark
+  , firstOfEachKey
   , resolveAttrs
   -- The join
   , Patch
@@ -84,7 +90,8 @@ import Effect (Effect)
 import Effect.Unsafe (unsafePerformEffect)
 import Hylograph.Element.Types (ElementType, RenderContext(..), elementContext)
 import Hylograph.Element.Types (ElementType(..)) as Kind
-import Hylograph.HATS (Attr, Enumeration(..), GUPSpec, PhaseSpec, ThunkedBehavior, TraversalOrder(..), Tree(..), attrName, attrValue, runSomeFold)
+import Data.Lazy (Lazy, defer, force)
+import Hylograph.HATS (Attr, Enumeration(..), GUPSpec, PhaseSpec, SomeLazy, ThunkedBehavior, TraversalOrder(..), Tree(..), attrName, attrValue, runLazy, runSomeFold, runSomeLazy)
 import Hylograph.HATS.Measure (spanBetween)
 import Hylograph.Transition.Types (Easing, TransitionConfig)
 import Unsafe.Coerce (unsafeCoerce)
@@ -97,6 +104,29 @@ import Unsafe.Coerce (unsafeCoerce)
 data Drawn h
   = Mark (MarkOf h)
   | Join (JoinOf h)
+  | Memo (MemoOf h)
+
+-- | What `lazy` makes: a list of children that is worked out only if it is
+-- | asked for, with what says whether it is the one drawn before. Its
+-- | children are matched among themselves, apart from their siblings.
+type MemoOf h =
+  { same :: Sameness
+  , drawn :: Lazy (Array (Drawn h))
+  }
+
+-- | The function and the argument a lazy tree was made from. Two are the
+-- | same when both are the same values, by reference.
+type Sameness = { function :: Reference, argument :: Reference }
+
+foreign import data Reference :: Type
+
+foreign import sameReference :: Reference -> Reference -> Boolean
+
+sameAs :: Sameness -> Sameness -> Boolean
+sameAs a b = sameReference a.function b.function && sameReference a.argument b.argument
+
+samenessOf :: SomeLazy -> Sameness
+samenessOf someLazy = runSomeLazy someLazy \spec -> { function: unsafeCoerce spec.function, argument: unsafeCoerce spec.argument }
 
 -- | One mark: an element of some kind, its attributes in the order the tree
 -- | gave them (each name once), and what is inside it.
@@ -109,13 +139,19 @@ type MarkOf h =
   }
 
 -- | One item of a join: a mark with a key. `exiting` is true of an item the
--- | data no longer names, kept while its exit transition runs.
+-- | data no longer names, kept while its exit transition runs. The mark of
+-- | an item whose template is `lazy` is worked out only if it is asked
+-- | for, and `same` says whether it is the one drawn before.
 type ItemOf h =
   { key :: String
   , exiting :: Boolean
   , datum :: Datum
-  , mark :: MarkOf h
+  , same :: Maybe Sameness
+  , mark :: Lazy (MarkOf h)
   }
+
+itemHandle :: forall h. ItemOf h -> h
+itemHandle item = (force item.mark).handle
 
 -- | A join: keyed marks, in the order of the data, under one name.
 type JoinOf h =
@@ -182,7 +218,7 @@ gather resolved =
   where
   joinName = case _ of
     Join join -> Just join.name
-    Mark _ -> Nothing
+    _ -> Nothing
 
 resolveOne :: RenderContext -> Tree -> { scenes :: Array Scene, problems :: Array Problem }
 resolveOne context = case _ of
@@ -190,6 +226,12 @@ resolveOne context = case _ of
 
   -- A fragment's trees are drawn where the fragment is.
   Fragment trees -> resolveChildren context trees
+
+  -- A lazy tree is not made here. What is wrong inside one is not reported.
+  MkLazy someLazy ->
+    { scenes: [ Memo { same: samenessOf someLazy, drawn: defer \_ -> (resolveOne context (runLazy someLazy)).scenes } ]
+    , problems: []
+    }
 
   Elem spec ->
     let
@@ -211,15 +253,26 @@ resolveOne context = case _ of
     let
       keyed = map (\datum -> { key: spec.keyFn datum, datum }) (runEnumeration spec.enumerate)
       -- The first item of a key is the one drawn.
-      distinct = Array.nubBy (comparing _.key) keyed
+      distinct = firstOfEachKey keyed
       duplicates = Array.length keyed - Array.length distinct
-      resolved = distinct <#> \{ key, datum } ->
-        let
-          template = resolveOne context (spec.template datum)
-        in
-          { item: { key, exiting: false, datum: toDatum datum, mark: itemMark context template.scenes }
-          , problems: template.problems
+      resolved = distinct <#> \{ key, datum } -> case spec.template datum of
+        MkLazy someLazy ->
+          { item:
+              { key
+              , exiting: false
+              , datum: toDatum datum
+              , same: Just (samenessOf someLazy)
+              , mark: defer \_ -> itemMark context (resolveOne context (runLazy someLazy)).scenes
+              }
+          , problems: []
           }
+        tree ->
+          let
+            template = resolveOne context tree
+          in
+            { item: { key, exiting: false, datum: toDatum datum, same: Nothing, mark: pure (itemMark context template.scenes) }
+            , problems: template.problems
+            }
     in
       { scenes: [ Join { name: spec.name, items: map _.item resolved, phases: spec.gup } ]
       , problems:
@@ -300,6 +353,9 @@ data ChildPatch
   | CreateMark (MarkOf Unit)
   | PatchJoin Int JoinPatch
   | CreateJoin (JoinOf Unit)
+  | KeepMemo Int -- the same lazy tree as before: nothing was made, nothing is looked at
+  | PatchMemo Int Sameness Patch
+  | CreateMemo (MemoOf Unit)
 
 type MarkPatch =
   { ops :: Array AttrOp
@@ -338,9 +394,11 @@ type JoinPatch =
   }
 
 data ItemPatch
-  = EnterItem { key :: String, datum :: Datum, index :: Int, mark :: MarkOf Unit }
-  | UpdateItem { old :: Int, key :: String, datum :: Datum, patch :: MarkPatch }
-  | ReplaceItem { old :: Int, key :: String, datum :: Datum, mark :: MarkOf Unit }
+  = EnterItem { key :: String, datum :: Datum, same :: Maybe Sameness, index :: Int, mark :: MarkOf Unit }
+  | UpdateItem { old :: Int, key :: String, datum :: Datum, same :: Maybe Sameness, patch :: MarkPatch }
+  | ReplaceItem { old :: Int, key :: String, datum :: Datum, same :: Maybe Sameness, mark :: MarkOf Unit }
+  | KeepItem { old :: Int, key :: String, datum :: Datum }
+  -- ^ the same lazy template as before: its mark was not made
   | ExitItem { old :: Int, plan :: ExitPlan }
 
 -- | How an entering item starts: the attributes it has at once, those that
@@ -370,10 +428,13 @@ diff old new =
   let
     oldMarks = Array.catMaybes (Array.mapWithIndex (\index child -> case child of
       Mark mark -> Just { index, mark }
-      Join _ -> Nothing) old)
+      _ -> Nothing) old)
     oldJoins = Array.catMaybes (Array.mapWithIndex (\index child -> case child of
       Join join -> Just { index, join }
-      Mark _ -> Nothing) old)
+      _ -> Nothing) old)
+    oldMemos = Array.catMaybes (Array.mapWithIndex (\index child -> case child of
+      Memo memo -> Just { index, memo }
+      _ -> Nothing) old)
 
     step state child = case child of
       Mark mark ->
@@ -389,30 +450,44 @@ diff old new =
             , value: PatchJoin was.index (diffJoin was.join join)
             }
           Nothing -> { accum: state, value: CreateJoin join }
+      -- Lazy trees are matched in order among themselves, as marks are.
+      Memo memo ->
+        { accum: state { memos = state.memos + 1 }
+        , value: case Array.index oldMemos state.memos of
+            Just was
+              | sameAs was.memo.same memo.same -> KeepMemo was.index
+              | otherwise -> PatchMemo was.index memo.same (diff (force was.memo.drawn) (force memo.drawn))
+            Nothing -> CreateMemo memo
+        }
 
-    children = (mapAccumL step { ordinal: 0, taken: Set.empty } new).value
+    children = (mapAccumL step { ordinal: 0, memos: 0, taken: Set.empty } new).value
     kept = Array.mapMaybe oldIndex children
     keptSet = Set.fromFoldable kept
     removed = Array.filter (\index -> not (Set.member index keptSet)) (Array.mapWithIndex (\index _ -> index) old)
     structural =
       not (Array.null removed && Array.length kept == Array.length children && increasing kept)
-        || Array.any joinIsStructural children
+        || Array.any childIsStructural children
   in
     { children
     , removed
     , structural
-    , idle: not structural && all markIsIdle children
+    , idle: not structural && all childIsIdle children
     }
   where
   oldIndex = case _ of
     PatchMark index _ -> Just index
     PatchJoin index _ -> Just index
+    KeepMemo index -> Just index
+    PatchMemo index _ _ -> Just index
     _ -> Nothing
-  joinIsStructural = case _ of
+  childIsStructural = case _ of
     PatchJoin _ join -> join.structural
+    PatchMemo _ _ inner -> inner.structural
     _ -> false
-  markIsIdle = case _ of
+  childIsIdle = case _ of
     PatchMark _ mark -> mark.idle
+    KeepMemo _ -> true
+    PatchMemo _ _ inner -> inner.idle
     _ -> false
 
 increasing :: Array Int -> Boolean
@@ -447,39 +522,78 @@ diffMark timing old new =
         Nothing -> if current == Just value then Nothing else Just (SetAttr name value)
 
 diffJoin :: forall h. JoinOf h -> JoinOf Unit -> JoinPatch
-diffJoin old new =
+diffJoin old new
+  | sameKeysInOrder old.items new.items = diffJoinInPlace old new
+  | otherwise = diffJoinByKey old new
+
+sameKeysInOrder :: forall h i. Array (ItemOf h) -> Array (ItemOf i) -> Boolean
+sameKeysInOrder a b = Array.length a == Array.length b && all identity (Array.zipWith (\x y -> x.key == y.key) a b)
+
+-- | The join when the keys are the ones there were, in the order they
+-- | were in (the usual redraw): each item meets the one at its own place,
+-- | and no table of keys is built.
+diffJoinInPlace :: forall h. JoinOf h -> JoinOf Unit -> JoinPatch
+diffJoinInPlace old new =
+  let
+    timing = do
+      phase <- new.phases >>= _.update
+      phase.transition
+    items = Array.mapWithIndex
+      (\index (Tuple was item) -> matchedItem (timing <#> \config -> timingOf config index) { index, item: was } item)
+      (Array.zip old.items new.items)
+  in
+    { name: new.name, phases: new.phases, items, dropped: [], structural: Array.any isReplaced items }
+  where
+  isReplaced = case _ of
+    ReplaceItem _ -> true
+    _ -> false
+
+-- | What to do with a new item whose key an old item has.
+matchedItem :: forall h. Maybe Timing -> { index :: Int, item :: ItemOf h } -> ItemOf Unit -> ItemPatch
+matchedItem timing was item
+  -- The same lazy template as before: the item is kept as it is, and its
+  -- mark is not made. (Not one that was leaving: its exit has changed it.)
+  | not was.item.exiting && sameTemplate was.item item =
+      KeepItem { old: was.index, key: item.key, datum: item.datum }
+  | (force was.item.mark).kind == (force item.mark).kind =
+      UpdateItem
+        { old: was.index
+        , key: item.key
+        , datum: item.datum
+        , same: item.same
+        , patch: diffMark timing (force was.item.mark) (force item.mark)
+        }
+  | otherwise =
+      ReplaceItem { old: was.index, key: item.key, datum: item.datum, same: item.same, mark: force item.mark }
+
+sameTemplate :: forall h i. ItemOf h -> ItemOf i -> Boolean
+sameTemplate was item = case was.same, item.same of
+  Just a, Just b -> sameAs a b
+  _, _ -> false
+
+diffJoinByKey :: forall h. JoinOf h -> JoinOf Unit -> JoinPatch
+diffJoinByKey old new =
   let
     phases = new.phases
     oldByKey = Map.fromFoldable (Array.mapWithIndex (\index item -> Tuple item.key { index, item }) old.items)
     newKeys = Set.fromFoldable (map _.key new.items)
     -- An update's stagger counts the kept items in their old order.
-    updateOrdinal = Map.fromFoldable
-      ( Array.mapWithIndex (\ordinal item -> Tuple item.key ordinal)
-          (Array.filter (\item -> Set.member item.key newKeys) old.items)
-      )
-    updateTiming key = do
+    updateConfig = do
       phase <- phases >>= _.update
-      config <- phase.transition
-      pure (timingOf config (fromMaybe 0 (Map.lookup key updateOrdinal)))
+      phase.transition
+    updateOrdinal = case updateConfig of
+      Nothing -> Map.empty
+      Just _ -> Map.fromFoldable
+        ( Array.mapWithIndex (\ordinal item -> Tuple item.key ordinal)
+            (Array.filter (\item -> Set.member item.key newKeys) old.items)
+        )
+    updateTiming key = updateConfig <#> \config -> timingOf config (fromMaybe 0 (Map.lookup key updateOrdinal))
 
     step entered item = case Map.lookup item.key oldByKey of
-      Just was
-        | was.item.mark.kind == item.mark.kind ->
-            { accum: entered
-            , value: UpdateItem
-                { old: was.index
-                , key: item.key
-                , datum: item.datum
-                , patch: diffMark (updateTiming item.key) was.item.mark item.mark
-                }
-            }
-        | otherwise ->
-            { accum: entered
-            , value: ReplaceItem { old: was.index, key: item.key, datum: item.datum, mark: item.mark }
-            }
+      Just was -> { accum: entered, value: matchedItem (updateTiming item.key) was item }
       Nothing ->
         { accum: entered + 1
-        , value: EnterItem { key: item.key, datum: item.datum, index: entered, mark: item.mark }
+        , value: EnterItem { key: item.key, datum: item.datum, same: item.same, index: entered, mark: force item.mark }
         }
     live = (mapAccumL step 0 new.items).value
 
@@ -502,7 +616,7 @@ diffJoin old new =
           anchored = (mapAccumL
             ( \anchor (Tuple index item) ->
                 if Set.member item.key newKeys then { accum: index, value: Nothing }
-                else { accum: anchor, value: Just { anchor, op: ExitItem { old: index, plan: exitPlan phase index item.mark.attrs } } }
+                else { accum: anchor, value: Just { anchor, op: ExitItem { old: index, plan: exitPlan phase index (force item.mark).attrs } } }
             )
             (-1)
             (Array.mapWithIndex Tuple old.items)).value
@@ -518,6 +632,7 @@ diffJoin old new =
         ( \op -> case op of
             UpdateItem update -> [ op ] <> exitsFollowing update.old
             ReplaceItem replace -> [ op ] <> exitsFollowing replace.old
+            KeepItem keep -> [ op ] <> exitsFollowing keep.old
             _ -> [ op ]
         )
         live
@@ -538,6 +653,7 @@ diffJoin old new =
     _ -> false
   keptIndex = case _ of
     UpdateItem update -> Just update.old
+    KeepItem keep -> Just keep.old
     ExitItem exit -> Just exit.old
     _ -> Nothing
 
@@ -623,7 +739,11 @@ patchSize p = Array.length p.removed + sum (map child p.children)
     CreateMark _ -> 1
     PatchJoin _ join -> Array.length join.dropped + sum (map item join.items)
     CreateJoin _ -> 1
+    KeepMemo _ -> 0
+    PatchMemo _ _ inner -> patchSize inner
+    CreateMemo _ -> 1
   item = case _ of
+    KeepItem _ -> 0
     EnterItem _ -> 1
     UpdateItem update -> markSize update.patch
     ReplaceItem _ -> 1
@@ -670,10 +790,17 @@ type Backend h =
 -- | give what they are now.
 applyPatch :: forall h. Backend h -> h -> Array (Drawn h) -> Patch -> Effect (Array (Drawn h))
 applyPatch backend parent old p = do
-  forEachE p.removed \index -> forEachE (maybe [] (handles <<< Array.singleton) (Array.index old index)) backend.remove
-  children <- Array.catMaybes <$> traverseE applyChild p.children
+  children <- applyChildren backend old p
   when p.structural (backend.order parent (handles children))
   pure children
+
+-- | The same, leaving the order of the parent's children to the caller: a
+-- | lazy tree's children are some of their parent's, and are put in order
+-- | with the rest.
+applyChildren :: forall h. Backend h -> Array (Drawn h) -> Patch -> Effect (Array (Drawn h))
+applyChildren backend old p = do
+  forEachE p.removed \index -> forEachE (maybe [] (handles <<< Array.singleton) (Array.index old index)) backend.remove
+  Array.catMaybes <$> traverseE applyChild p.children
   where
   applyChild = case _ of
     PatchMark index markPatch -> case Array.index old index of
@@ -684,6 +811,13 @@ applyPatch backend parent old p = do
       Just (Join join) -> Just <<< Join <$> patchJoin backend join joinPatch
       _ -> pure Nothing
     CreateJoin join -> Just <<< Join <$> createJoin backend join
+    KeepMemo index -> pure (Array.index old index)
+    PatchMemo index same inner -> case Array.index old index of
+      Just (Memo memo) -> do
+        drawn <- applyChildren backend (force memo.drawn) inner
+        pure (Just (Memo { same, drawn: pure drawn }))
+      _ -> pure Nothing
+    CreateMemo memo -> Just <$> createChild backend (Memo memo)
 
 patchMark :: forall h. Backend h -> MarkOf h -> MarkPatch -> Effect (MarkOf h)
 patchMark backend mark markPatch
@@ -719,47 +853,55 @@ createChild :: forall h. Backend h -> Scene -> Effect (Drawn h)
 createChild backend = case _ of
   Mark mark -> Mark <$> createMark backend mark mark.attrs
   Join join -> Join <$> createJoin backend join
+  Memo memo -> do
+    drawn <- traverseE (createChild backend) (force memo.drawn)
+    pure (Memo { same: memo.same, drawn: pure drawn })
 
 createJoin :: forall h. Backend h -> JoinOf Unit -> Effect (JoinOf h)
 createJoin backend join = do
-  items <- traverseE (\(Tuple index item) -> enterItem backend join.name join.phases index item.key item.datum item.mark)
+  items <- traverseE (\(Tuple index item) -> enterItem backend join.name join.phases index item.key item.datum item.same (force item.mark))
     (Array.mapWithIndex Tuple join.items)
   pure { name: join.name, items, phases: join.phases }
 
-enterItem :: forall h. Backend h -> String -> Maybe GUPSpec -> Int -> String -> Datum -> MarkOf Unit -> Effect (ItemOf h)
-enterItem backend name phases index key datum mark = do
+enterItem :: forall h. Backend h -> String -> Maybe GUPSpec -> Int -> String -> Datum -> Maybe Sameness -> MarkOf Unit -> Effect (ItemOf h)
+enterItem backend name phases index key datum same mark = do
   let plan = enterPlan phases index mark.attrs
   created <- createMark backend mark plan.initial
   backend.label created.handle { join: name, key } datum
   unless (Array.null plan.moves) (backend.move created.handle Entering plan.moves plan.held)
-  pure { key, exiting: false, datum, mark: created }
+  pure { key, exiting: false, datum, same, mark: pure created }
 
 patchJoin :: forall h. Backend h -> JoinOf h -> JoinPatch -> Effect (JoinOf h)
 patchJoin backend join joinPatch = do
-  forEachE joinPatch.dropped \index -> forEachE (maybe [] (Array.singleton <<< _.mark.handle) (Array.index join.items index)) backend.remove
+  forEachE joinPatch.dropped \index -> forEachE (maybe [] (Array.singleton <<< itemHandle) (Array.index join.items index)) backend.remove
   items <- Array.catMaybes <$> traverseE applyItem joinPatch.items
   pure { name: joinPatch.name, items, phases: joinPatch.phases }
   where
   applyItem = case _ of
     EnterItem enter ->
-      Just <$> enterItem backend joinPatch.name joinPatch.phases enter.index enter.key enter.datum enter.mark
+      Just <$> enterItem backend joinPatch.name joinPatch.phases enter.index enter.key enter.datum enter.same enter.mark
     UpdateItem update -> case Array.index join.items update.old of
       Nothing -> pure Nothing
       Just item -> do
-        backend.keep item.mark.handle update.datum
-        mark <- patchMark backend item.mark update.patch
-        pure (Just { key: update.key, exiting: false, datum: update.datum, mark })
+        backend.keep (itemHandle item) update.datum
+        mark <- patchMark backend (force item.mark) update.patch
+        pure (Just { key: update.key, exiting: false, datum: update.datum, same: update.same, mark: pure mark })
+    KeepItem keep -> case Array.index join.items keep.old of
+      Nothing -> pure Nothing
+      Just item -> do
+        backend.keep (itemHandle item) keep.datum
+        pure (Just item { datum = keep.datum })
     ReplaceItem replace -> do
-      forEachE (maybe [] (Array.singleton <<< _.mark.handle) (Array.index join.items replace.old)) backend.remove
+      forEachE (maybe [] (Array.singleton <<< itemHandle) (Array.index join.items replace.old)) backend.remove
       mark <- createMark backend replace.mark replace.mark.attrs
       backend.label mark.handle { join: joinPatch.name, key: replace.key } replace.datum
-      pure (Just { key: replace.key, exiting: false, datum: replace.datum, mark })
+      pure (Just { key: replace.key, exiting: false, datum: replace.datum, same: replace.same, mark: pure mark })
     ExitItem exit -> case Array.index join.items exit.old of
       Nothing -> pure Nothing
       Just item -> do
-        forEachE exit.plan.sets \(Tuple name value) -> backend.setAttr item.mark.handle name value
-        backend.move item.mark.handle Exiting exit.plan.moves []
-        pure (Just item { exiting = true, mark = item.mark { attrs = exit.plan.attrs } })
+        forEachE exit.plan.sets \(Tuple name value) -> backend.setAttr (itemHandle item) name value
+        backend.move (itemHandle item) Exiting exit.plan.moves []
+        pure (Just item { exiting = true, mark = pure ((force item.mark) { attrs = exit.plan.attrs }) })
 
 -- | Bring what was drawn up to date with what has happened since without a
 -- | draw: an attribute part-way through a move reads as where it has got
@@ -771,6 +913,9 @@ refresh backend = traverseE case _ of
   Join join -> do
     items <- Array.catMaybes <$> traverseE refreshItem join.items
     pure (Join join { items = items })
+  Memo memo -> do
+    drawn <- refresh backend (force memo.drawn)
+    pure (Memo memo { drawn = pure drawn })
   where
   refreshMark mark = do
     now <- backend.current mark.handle
@@ -780,11 +925,11 @@ refresh backend = traverseE case _ of
       , children = children
       }
   refreshItem item = do
-    now <- backend.current item.mark.handle
+    now <- backend.current (itemHandle item)
     if item.exiting && now.gone then pure Nothing
     else do
-      mark <- refreshMark item.mark
-      pure (Just item { mark = mark })
+      mark <- refreshMark (force item.mark)
+      pure (Just item { mark = pure mark })
 
 -- | The backend with nothing behind it.
 nothingBackend :: Backend Unit
@@ -811,7 +956,8 @@ settle :: forall h. Array (Drawn h) -> Array (Drawn h)
 settle = map case _ of
   Mark mark -> Mark (settleMark mark)
   Join join -> Join join
-    { items = map (\item -> item { mark = settleMark item.mark }) (Array.filter (not <<< _.exiting) join.items) }
+    { items = map (\item -> item { mark = map settleMark item.mark }) (Array.filter (not <<< _.exiting) join.items) }
+  Memo memo -> Memo memo { drawn = map settle memo.drawn }
   where
   settleMark mark = mark { children = settle mark.children }
 
@@ -822,13 +968,20 @@ settle = map case _ of
 -- | Do two scenes say the same thing? Kinds, attributes, keys and nesting
 -- | are compared; behaviours and phases, which hold functions, are not.
 sameScenes :: forall h i. Array (Drawn h) -> Array (Drawn i) -> Boolean
-sameScenes a b = Array.length a == Array.length b && all identity (Array.zipWith same a b)
+sameScenes a b = sameLists (flat a) (flat b)
   where
+  -- A lazy tree says what its children say.
+  flat :: forall k. Array (Drawn k) -> Array (Drawn k)
+  flat = Array.concatMap case _ of
+    Memo memo -> flat (force memo.drawn)
+    other -> [ other ]
+  sameLists :: Array (Drawn h) -> Array (Drawn i) -> Boolean
+  sameLists x y = Array.length x == Array.length y && all identity (Array.zipWith same x y)
   same (Mark x) (Mark y) = sameMark x y
   same (Join x) (Join y) =
     x.name == y.name
       && Array.length x.items == Array.length y.items
-      && all identity (Array.zipWith (\i j -> i.key == j.key && i.exiting == j.exiting && sameMark i.mark j.mark) x.items y.items)
+      && all identity (Array.zipWith (\i j -> i.key == j.key && i.exiting == j.exiting && sameMark (force i.mark) (force j.mark)) x.items y.items)
   same _ _ = false
   sameMark :: MarkOf h -> MarkOf i -> Boolean
   sameMark x y = x.kind == y.kind && x.attrs == y.attrs && sameScenes x.children y.children
@@ -842,8 +995,9 @@ showScenes = String.joinWith "\n" <<< Array.concatMap (lines "")
     Join join ->
       [ indent <> "join " <> show join.name ]
         <> Array.concatMap
-          (\item -> markLines (indent <> "  ") (show item.key <> (if item.exiting then " (exiting) " else " ")) item.mark)
+          (\item -> markLines (indent <> "  ") (show item.key <> (if item.exiting then " (exiting) " else " ")) (force item.mark))
           join.items
+    Memo memo -> Array.concatMap (lines indent) (force memo.drawn)
   markLines :: String -> String -> MarkOf h -> Array String
   markLines indent prefix mark =
     [ indent <> prefix <> show mark.kind
@@ -856,7 +1010,8 @@ showScenes = String.joinWith "\n" <<< Array.concatMap (lines "")
 handles :: forall h. Array (Drawn h) -> Array h
 handles = Array.concatMap case _ of
   Mark mark -> [ mark.handle ]
-  Join join -> map _.mark.handle join.items
+  Join join -> map itemHandle join.items
+  Memo memo -> handles (force memo.drawn)
 
 -- | Every join's marks by the join's name, the exiting ones left out. Where
 -- | a name is used more than once the first in the scene is given.
@@ -869,14 +1024,16 @@ selections = foldl (\found child -> Map.union found (of_ child)) Map.empty
       let
         live = Array.filter (not <<< _.exiting) join.items
       in
-        Map.insert join.name (map _.mark.handle live)
-          (foldl (\found item -> Map.union found (selections item.mark.children)) Map.empty live)
+        Map.insert join.name (map itemHandle live)
+          (foldl (\found item -> Map.union found (selections (force item.mark).children)) Map.empty live)
+    Memo memo -> selections (force memo.drawn)
 
 -- | How many marks a scene holds.
 markCount :: forall h. Array (Drawn h) -> Int
 markCount = sum <<< map case _ of
   Mark mark -> 1 + markCount mark.children
-  Join join -> sum (map (\item -> 1 + markCount item.mark.children) join.items)
+  Join join -> sum (map (\item -> 1 + markCount (force item.mark).children) join.items)
+  Memo memo -> markCount (force memo.drawn)
 
 -- ============================================================================
 -- Loops
@@ -885,6 +1042,10 @@ markCount = sum <<< map case _ of
 -- | `traverse` for `Effect` over an array, as a loop. `traverse` itself
 -- | nests a bind for each element and overflows the stack in the tens of
 -- | thousands.
+-- | The items, leaving out any whose key an earlier item has: one pass,
+-- | with a JavaScript `Set` of the keys seen.
+foreign import firstOfEachKey :: forall r. Array { key :: String | r } -> Array { key :: String | r }
+
 foreign import traverseE :: forall a b. (a -> Effect b) -> Array a -> Effect (Array b)
 
 forEachE :: forall a. Array a -> (a -> Effect Unit) -> Effect Unit

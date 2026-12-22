@@ -27,6 +27,7 @@ package:
     - hylograph-graph: ">=0.3.0 <0.4.0"
     - hylograph-transitions: ">=0.1.0 <0.2.0"
     - integers: ">=6.0.0 <7.0.0"
+    - lazy: ">=6.0.0 <7.0.0"
     - lists: ">=7.0.0 <8.0.0"
     - matryoshka: ">=1.0.0 <2.0.0"
     - maybe: ">=6.0.0 <7.0.0"

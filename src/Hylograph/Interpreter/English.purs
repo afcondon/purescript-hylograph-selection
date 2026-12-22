@@ -17,7 +17,7 @@ import Data.Array (length, null)
 import Data.Foldable (for_)
 import Data.Maybe (Maybe(..), isJust)
 import Data.Tuple (snd)
-import Hylograph.HATS (Tree(..), Attr(..), Provenance(..), Enumeration(..), runSomeFold)
+import Hylograph.HATS (Tree(..), runLazy, Attr(..), Provenance(..), Enumeration(..), runSomeFold)
 import Hylograph.Element.Types (ElementType(..))
 
 -- | Run the English interpreter on a tree
@@ -57,6 +57,8 @@ describeTree tree level = case tree of
         Nothing -> pure unit
 
       tell $ indent (level + 1) <> "(Template function defined for creating elements from data)\n"
+
+  MkLazy someLazy -> describeTree (runLazy someLazy) level
 
   -- A fragment's trees are described where the fragment is.
   Fragment trees -> for_ trees \tree' -> describeTree tree' level
