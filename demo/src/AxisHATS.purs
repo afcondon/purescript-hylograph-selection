@@ -158,7 +158,7 @@ renderAxisHATS ax =
           , staticStr "d" domainPath
           ] []
       -- Ticks as a Fold (will appear as deck-of-cards in MetaHATS)
-      , forEach "ticks" Group tickData (_.label) \tick ->
+      , forEach "ticks" tickData (_.label) \tick ->
           elem Group
             [ staticStr "class" "tick"
             , thunkedStr "transform" (tickTransform tick.pos)

@@ -58,13 +58,6 @@ export const setFoldName = el => foldName => () => {
   el.setAttribute('data-hats-fold', foldName);
 };
 
-// The kind of element the item's fold declares. A property, not an attribute:
-// it is the interpreter's own note, and the element's real tag may differ
-// (a template whose root is another kind of element, or a fold).
-export const setFoldKind = el => kind => () => {
-  el.__hatsFoldKind = kind;
-};
-
 export const childElementAt = parent => index => () => parent.children[index] || null;
 
 // Get key from element
@@ -87,23 +80,24 @@ export const getChildElements = parent => () => {
   return Array.from(parent.children);
 };
 
-// Get direct child elements filtered by tag name (for scoped GUP)
-// tagName should be lowercase (e.g., "g", "circle", "path")
-export const getChildElementsByTagName = parent => tagName => () => {
-  const children = Array.from(parent.children);
-  // SVG elements have tagName in lowercase
-  return children.filter(el => el.tagName.toLowerCase() === tagName);
+// A fold's items among a parent's children: those carrying the fold's name.
+export const getChildElementsForFold = parent => foldName => () => {
+  const found = [];
+  for (const el of parent.children) if (el.getAttribute('data-hats-fold') === foldName) found.push(el);
+  return found;
 };
 
-// A fold's items among a parent's children: those carrying the fold's name
-// and the kind of element the fold declares. Sibling folds of one name and
-// different kinds do not see each other's items.
-export const getChildElementsForFold = parent => tagName => foldName => () => {
-  const found = [];
-  for (const el of parent.children) {
-    if (el.getAttribute('data-hats-fold') === foldName && (el.__hatsFoldKind || el.tagName.toLowerCase()) === tagName) found.push(el);
-  }
-  return found;
+export const isSvgElement = el => () => el.namespaceURI === 'http://www.w3.org/2000/svg';
+
+export const isElementOfKind = el => namespace => localName => () =>
+  el.namespaceURI === namespace && el.localName === localName;
+
+// Two folds of one name under one parent: said once for each name.
+const sharedFoldNamesReported = new Set();
+export const warnSharedFoldName = name => () => {
+  if (sharedFoldNamesReported.has(name)) return;
+  sharedFoldNamesReported.add(name);
+  console.warn(`HATS: two folds named "${name}" under one parent. A fold finds its items by its name, so they will take each other's elements; give each its own name.`);
 };
 
 // The node a fold's elements must stay in front of: whatever follows the fold's
@@ -205,47 +199,6 @@ export const setCursorPointer = el => () => {
 // =============================================================================
 // Click handlers
 // =============================================================================
-
-export const attachClick = el => handler => () => {
-  el.addEventListener('click', function(event) {
-    event.stopPropagation();  // Prevent bubbling to parent handlers
-    handler();
-  });
-  el.style.cursor = 'pointer';
-};
-
-export const attachClickWithDatum = el => handler => () => {
-  el.addEventListener('click', function(event) {
-    event.stopPropagation();  // Prevent bubbling to parent handlers
-    const d = this.__data__;
-    handler(d)();
-  });
-  el.style.cursor = 'pointer';
-};
-
-// =============================================================================
-// Mouse event handlers (datum-based - legacy)
-// =============================================================================
-
-export const attachMouseEnter = el => handler => () => {
-  el.addEventListener('mouseenter', function(event) {
-    const d = this.__data__;
-    handler(d)();
-  });
-};
-
-export const attachMouseLeave = el => handler => () => {
-  el.addEventListener('mouseleave', function(event) {
-    const d = this.__data__;
-    handler(d)();
-  });
-};
-
-export const attachMouseDown = el => handler => () => {
-  el.addEventListener('mousedown', function(event) {
-    handler();
-  });
-};
 
 // =============================================================================
 // Thunked event handlers (closure-based - new)
@@ -369,20 +322,6 @@ export const attachInputThunked = el => handler => () => {
 // =============================================================================
 // Highlight behavior
 // =============================================================================
-
-export const attachHighlight = el => enterStyles => leaveStyles => () => {
-  el.addEventListener('mouseenter', function(event) {
-    enterStyles.forEach(style => {
-      this.setAttribute(style.attr, style.value);
-    });
-  });
-
-  el.addEventListener('mouseleave', function(event) {
-    leaveStyles.forEach(style => {
-      this.setAttribute(style.attr, style.value);
-    });
-  });
-};
 
 // =============================================================================
 // Zoom behavior

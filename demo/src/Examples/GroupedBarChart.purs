@@ -297,7 +297,7 @@ groupedBarChartTree dims rawData =
               ]
 
           -- State labels (centered under each group)
-          , forEach "stateLabels" Group stateGroups (_.state) \stateGroup ->
+          , forEach "stateLabels" stateGroups (_.state) \stateGroup ->
               let
                 groupWidth = iWidth / Int.toNumber (Array.length states)
                 labelX = Int.toNumber stateGroup.stateIndex * groupWidth + groupWidth / 2.0
@@ -312,12 +312,12 @@ groupedBarChartTree dims rawData =
                   ] []
 
           -- Bars: outer forEach for state groups, inner forEach for bars
-          , forEach "stateGroups" Group stateGroups (_.state) \stateGroup ->
+          , forEach "stateGroups" stateGroups (_.state) \stateGroup ->
               elem Group
                 [ F.class_ "state-group"
                 , thunkedStr "data-state" stateGroup.state
                 ]
-                [ forEach "bars" Rect stateGroup.bars (\b -> stateGroup.state <> "-" <> b.age) \bar ->
+                [ forEach "bars" stateGroup.bars (\b -> stateGroup.state <> "-" <> b.age) \bar ->
                     elem Rect
                       [ thunkedNum "x" bar.x
                       , thunkedNum "y" bar.y
@@ -354,7 +354,7 @@ groupedBarChartTree dims rawData =
                   , staticStr "textContent" "Age Group"
                   ] []
               -- Legend items
-              , forEach "legendItems" Group legendItems (\l -> l.age) \item ->
+              , forEach "legendItems" legendItems (\l -> l.age) \item ->
                   elem Group
                     [ thunkedStr "transform" ("translate(0," <> show (Int.toNumber item.index * 18.0 + 14.0) <> ")")
                     ]

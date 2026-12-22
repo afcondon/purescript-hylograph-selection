@@ -31,7 +31,7 @@ import Data.Traversable (traverse)
 import Data.TraversableWithIndex (traverseWithIndex)
 import Effect (Effect, foreachE)
 
-import Hylograph.HATS (Tree(..), SomeFold, runSomeFold, Enumeration(..), Assembly(..), TraversalOrder(..), Attr(..), ThunkedBehavior(..), GUPSpec, PhaseSpec)
+import Hylograph.HATS (Tree(..), runSomeFold, Enumeration(..), TraversalOrder(..), Attr, attrName, attrValue, ThunkedBehavior(..), GUPSpec, PhaseSpec)
 import Hylograph.HATS.Measure (spanBetween)
 import Hylograph.HATS.Transitions (HATSTransitions(..), ElementTransitions, AttrTransition, toTickEasing)
 import Hylograph.Behavior.Types (DragConfig(..), ZoomConfig(..), ScaleExtent(..), HighlightClass(..), TooltipTrigger(..))
@@ -134,6 +134,7 @@ rerenderTree doc parent tree = do
   -- counted among those positions, so they stay until it ends.)
   processChildren :: Element -> Array Tree -> Effect InterpResult
   processChildren p children = do
+    reportSharedFoldNames children
     { result, domIdx } <- Array.foldM processChild { result: emptyResult, domIdx: 0 } children
     removeChildrenFrom p domIdx
     pure result
@@ -142,6 +143,19 @@ rerenderTree doc parent tree = do
     processChild { result: acc, domIdx } child = do
       { result, elementsCreated } <- goWithDomIdx p domIdx child
       pure { result: combineResults acc result, domIdx: domIdx + elementsCreated }
+
+  -- A fold finds its items among its parent's children by its name, so two
+  -- folds of one name under one parent would take each other's items. That
+  -- is a mistake in the tree; it is reported, once per name, on the console.
+  reportSharedFoldNames :: Array Tree -> Effect Unit
+  reportSharedFoldNames children = do
+    let names = Array.mapMaybe foldName children
+    let shared = Array.nub (Array.difference names (Array.nub names))
+    traverse_ warnSharedFoldName shared
+    where
+    foldName = case _ of
+      MkFold someFold -> Just (runSomeFold someFold _.name)
+      _ -> Nothing
 
   -- Track DOM position to find existing elements correctly
   goWithDomIdx :: Element -> Int -> Tree -> Effect ProcessResult
@@ -181,8 +195,10 @@ rerenderTree doc parent tree = do
       let datumByKey = Map.fromFoldableWith (\_ first -> first) (map (\{ key, datum } -> Tuple key datum) keyed)
       let newKeys = Map.keys datumByKey
 
-      let tagName = elementTypeToTagName spec.elementType
-      existingEls <- getChildElementsForFold p tagName spec.name
+      existingEls <- getChildElementsForFold p spec.name
+      -- An item is one element. A template whose root is not one (a fold,
+      -- or nothing) is drawn inside a wrapper: a `g` in SVG, a `div` in HTML.
+      wrapper <- isSvgElement p <#> if _ then Group else Div
       existingKeysAndEls <- traverse (\el -> do
         k <- getKey el
         pure { key: k, element: el }
@@ -230,10 +246,22 @@ rerenderTree doc parent tree = do
         keptWithDatum = Array.mapMaybe
           (\{ key, element } -> Map.lookup key datumByKey <#> \datum -> { key, element, datum })
           existingKeysAndEls
-      updateResults <- traverseWithIndex (\updateIdx { element, datum } -> do
+      updateResults <- traverseWithIndex (\updateIdx { key, element: was, datum } -> do
+        let item = itemRoot wrapper (spec.template datum)
+        -- A kept item whose template now gives another kind of element is
+        -- replaced, as a static element is: nothing of the old one is
+        -- reshaped.
+        sameKind <- isElementOfKind was (elementNamespace item.elemType) (elementTypeToString item.elemType)
+        element <-
+          if sameKind then pure was
+          else do
+            replacement <- createElementWithNS item.elemType doc
+            replaceElement was replacement
+            setKey replacement key
+            setFoldName replacement spec.name
+            pure replacement
         -- Bind updated datum for behaviors that read __data__
         bindDatum element datum
-        let item = itemRoot spec.elementType (spec.template datum)
         applyBehaviors element item.behaviors
         transitions <- case spec.gup >>= _.update of
           Just phaseSpec -> do
@@ -250,16 +278,16 @@ rerenderTree doc parent tree = do
             drawAttrs element item.attrs
             pure Nothing
         children <- processChildren element item.children
-        pure { transitions, children }
+        pure { element, transitions, children }
       ) keptWithDatum
 
       -- Process ENTER
       let entering = Array.filter (\{ key } -> Set.member key enterKeys) keyed
       enterResults <- traverseWithIndex
-        (\enterIdx { key, datum } -> renderEnteringItem p spec.name spec.elementType key (spec.template datum) spec.gup enterIdx datum)
+        (\enterIdx { key, datum } -> renderEnteringItem p spec.name wrapper key (spec.template datum) spec.gup enterIdx datum)
         entering
 
-      let updateElements = map _.element keptWithDatum
+      let updateElements = map _.element updateResults
       let enterElements = map _.element enterResults
       let childResults = Array.foldl combineResults emptyResult (map _.children updateResults <> map _.children enterResults)
 
@@ -269,7 +297,7 @@ rerenderTree doc parent tree = do
       -- history of the data rather than on the data. D3's `selection.join`
       -- ends with `.order()` for the same reason.
       let elementByKey = Map.fromFoldable
-            ( map (\{ key, element } -> Tuple key element) keptWithDatum
+            ( Array.zipWith (\{ key } { element } -> Tuple key element) keptWithDatum updateResults
                 <> Array.zipWith (\{ key } r -> Tuple key r.element) entering enterResults
             )
       let inDataOrder = Array.mapMaybe (\{ key } -> Map.lookup key elementByKey) keyed
@@ -309,12 +337,12 @@ rerenderTree doc parent tree = do
 
   -- The element a fold item is drawn as. A template whose root is one
   -- element gives that element. One whose root is a fold (or nothing) is
-  -- drawn inside an element of the kind the fold declares, so that the item
-  -- is still one element with one key.
+  -- drawn inside a wrapper, so that the item is still one element with one
+  -- key.
   itemRoot :: ElementType -> Tree -> ElemSpec
-  itemRoot declared = case _ of
+  itemRoot wrapper = case _ of
     Elem spec -> spec
-    other -> { elemType: declared, attrs: [], behaviors: [], children: [ other ] }
+    other -> { elemType: wrapper, attrs: [], behaviors: [], children: [ other ] }
 
   -- Create a fold's entering item: its element, its key and its enter phase.
   -- Its children are drawn by `processChildren`, as every element's are.
@@ -325,17 +353,16 @@ rerenderTree doc parent tree = do
     -> ElementType
     -> String
     -> Tree
-    -> Maybe (GUPSpec a)
+    -> Maybe GUPSpec
     -> Int
     -> a
     -> Effect { element :: Element, transitions :: Maybe ElementTransitions, children :: InterpResult }
-  renderEnteringItem p foldName declared key itemTree gupSpec idx datum = do
-    let spec = itemRoot declared itemTree
+  renderEnteringItem p foldName wrapper key itemTree gupSpec idx datum = do
+    let spec = itemRoot wrapper itemTree
     el <- createElementWithNS spec.elemType doc
     appendTo p el
     setKey el key
     setFoldName el foldName
-    setFoldKind el (elementTypeToTagName declared)
     bindDatum el datum  -- Bind datum for behaviors that read __data__
     drawAttrs el spec.attrs
 
@@ -386,9 +413,7 @@ rerenderTree doc parent tree = do
     pure unit
 
   applyAttr :: Element -> Attr -> Effect Unit
-  applyAttr el = case _ of
-    StaticAttr name value -> setAttribute el name value
-    ThunkedAttr name thunk -> setAttribute el name (thunk unit)
+  applyAttr el attr = setAttribute el (attrName attr) (attrValue attr)
 
   -- Set the attributes that none of these transitions moves to their
   -- value, at once. A transition is made only between two numbers, so an
@@ -467,7 +492,7 @@ rerenderTree doc parent tree = do
   createEnterTransitions
     :: Element
     -> Array Attr    -- template attrs (to)
-    -> PhaseSpec _   -- enter phase (from)
+    -> PhaseSpec     -- enter phase (from)
     -> Int
     -> Effect (Array AttrTransition)
   createEnterTransitions el templateAttrs phaseSpec idx = do
@@ -486,12 +511,12 @@ rerenderTree doc parent tree = do
   mkEnterTransition duration delay easing templateAttrs attr =
     pure do
       toText <- findAttrText (attrName attr) templateAttrs
-      transitionBetween (attrName attr) (attrText attr) toText duration delay easing
+      transitionBetween (attrName attr) (attrValue attr) toText duration delay easing
 
   createUpdateTransitions
     :: Element
     -> Array Attr    -- template attrs (to)
-    -> PhaseSpec _
+    -> PhaseSpec
     -> Int
     -> Effect (Array AttrTransition)
   createUpdateTransitions el templateAttrs phaseSpec idx = do
@@ -511,13 +536,13 @@ rerenderTree doc parent tree = do
   mkUpdateTransition el duration delay easing attr = do
     fromText <- getAttribute el (attrName attr)
     pure do
-      transition <- transitionBetween (attrName attr) fromText (attrText attr) duration delay easing
+      transition <- transitionBetween (attrName attr) fromText (attrValue attr) duration delay easing
       guard (transition.from /= transition.to)
       pure transition
 
   createExitTransitions
     :: Element
-    -> PhaseSpec _
+    -> PhaseSpec
     -> Int
     -> Effect (Array AttrTransition)
   createExitTransitions el phaseSpec idx = do
@@ -535,7 +560,7 @@ rerenderTree doc parent tree = do
     :: Element -> Number -> Number -> _ -> Attr -> Effect (Maybe AttrTransition)
   mkExitTransition el duration delay easing attr = do
     fromText <- getAttribute el (attrName attr)
-    pure (transitionBetween (attrName attr) fromText (attrText attr) duration delay easing)
+    pure (transitionBetween (attrName attr) fromText (attrValue attr) duration delay easing)
 
   -- ==========================================================================
   -- Helpers
@@ -555,12 +580,7 @@ rerenderTree doc parent tree = do
 
   findAttrText :: String -> Array Attr -> Maybe String
   findAttrText name attrs =
-    attrText <$> Array.find (\attr -> attrName attr == name) attrs
-
-  attrText :: Attr -> String
-  attrText = case _ of
-    StaticAttr _ value -> value
-    ThunkedAttr _ thunk -> thunk unit
+    attrValue <$> Array.find (\attr -> attrName attr == name) attrs
 
 -- ============================================================================
 -- Enumeration
@@ -573,7 +593,6 @@ runEnumeration = case _ of
     case spec.order of
       DepthFirst -> enumerateDFS spec.root spec.children spec.includeInternal
       BreadthFirst -> enumerateBFS spec.root spec.children spec.includeInternal
-  WithContext items -> map _.datum items
 
 enumerateDFS :: forall a. a -> (a -> Array a) -> Boolean -> Array a
 enumerateDFS root getChildren includeInternal = go root
@@ -622,20 +641,20 @@ foreign import setKey :: Element -> String -> Effect Unit
 foreign import getKey :: Element -> Effect String
 foreign import setFoldName :: Element -> String -> Effect Unit
 
--- | Record the kind of element the item's fold declares (a tag name). A
--- | fold finds its items by its name and this, whatever element the
--- | template's root turned out to be.
-foreign import setFoldKind :: Element -> String -> Effect Unit
-
 -- | The child element at a position, without copying the list of children.
 foreign import childElementAt :: Element -> Int -> Effect (Nullable Element)
 foreign import getChildElements :: Element -> Effect (Array Element)
-foreign import getChildElementsForFold :: Element -> String -> String -> Effect (Array Element)
+foreign import getChildElementsForFold :: Element -> String -> Effect (Array Element)
+foreign import isSvgElement :: Element -> Effect Boolean
+foreign import warnSharedFoldName :: String -> Effect Unit
 foreign import removeElement :: Element -> Effect Unit
 
 -- | Is this element one a static `Elem` of this kind (namespace URI, local
 -- | name) can be drawn onto? A join's item is not, whatever its kind.
 foreign import isStaticElementOfKind :: Element -> String -> String -> Effect Boolean
+
+-- | Is this element of this kind (namespace URI, local name)?
+foreign import isElementOfKind :: Element -> String -> String -> Effect Boolean
 
 -- | Put the second element where the first is. The first is dropped with its
 -- | children, and its coordinated behaviours are unregistered.
@@ -657,11 +676,6 @@ foreign import noteAttributes :: Element -> Array String -> Effect Unit
 -- | `noteAttributes` takes the names it notes).
 foreign import holdUntilEnterEnds :: Element -> Array String -> Effect Unit
 
-attrName :: Attr -> String
-attrName = case _ of
-  StaticAttr name _ -> name
-  ThunkedAttr name _ -> name
-
 elementNamespace :: ElementType -> String
 elementNamespace elementType = case elementContext elementType of
   SVGContext -> "http://www.w3.org/2000/svg"
@@ -672,54 +686,6 @@ foreign import data Anchor :: Type
 foreign import foldAnchor :: Element -> Array Element -> Int -> Effect Anchor
 foreign import placeInDataOrder :: Element -> Array Element -> Anchor -> Effect Unit
 foreign import bindDatum :: forall a. Element -> a -> Effect Unit
-
--- | Convert ElementType to tag name (lowercase)
-elementTypeToTagName :: ElementType -> String
-elementTypeToTagName = case _ of
-  Circle -> "circle"
-  Rect -> "rect"
-  Path -> "path"
-  Line -> "line"
-  Polygon -> "polygon"
-  Text -> "text"
-  TSpan -> "tspan"
-  Group -> "g"
-  SVG -> "svg"
-  Defs -> "defs"
-  LinearGradient -> "linearGradient"
-  RadialGradient -> "radialGradient"
-  Stop -> "stop"
-  PatternFill -> "pattern"
-  Title -> "title"
-  Div -> "div"
-  Span -> "span"
-  Table -> "table"
-  Tr -> "tr"
-  Td -> "td"
-  Th -> "th"
-  Tbody -> "tbody"
-  Thead -> "thead"
-  Code -> "code"
-  Var -> "var"
-  Dfn -> "dfn"
-  Dl -> "dl"
-  Dt -> "dt"
-  Dd -> "dd"
-  Ol -> "ol"
-  Ul -> "ul"
-  Li -> "li"
-  Small -> "small"
-  Em -> "em"
-  Strong -> "strong"
-  Anchor -> "a"
-  P -> "p"
-  Pre -> "pre"
-  Section -> "section"
-  Mark -> "mark"
-  Abbr -> "abbr"
-  Button -> "button"
-  Input -> "input"
-  Label -> "label"
 
 -- Thunked behavior FFI - handlers are invoked without datum
 foreign import attachMouseEnterThunked :: Element -> (Unit -> Effect Unit) -> Effect Unit

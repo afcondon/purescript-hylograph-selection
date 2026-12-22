@@ -23,7 +23,7 @@ import Data.String.Common (replaceAll)
 import Data.String.Pattern (Pattern(..), Replacement(..))
 import Data.Tuple (Tuple(..))
 import Effect (Effect)
-import Hylograph.HATS (Tree(..), Attr(..), Enumeration(..), Assembly(..), runSomeFold)
+import Hylograph.HATS (Tree(..), Attr(..), Provenance(..), Enumeration(..), runSomeFold)
 import Hylograph.Element.Types (ElementType(..))
 
 -- | Node ID for tracking connections in Mermaid diagram
@@ -116,8 +116,8 @@ showElement Label = "label"
 -- | Format a single attribute for display
 formatAttr :: Attr -> String
 formatAttr = case _ of
-  StaticAttr name _ -> name
-  ThunkedAttr name _ -> name <> "(d)"
+  Attr Constant name _ -> name
+  Attr FromDatum name _ -> name <> "(d)"
 
 -- | Format a list of attributes as a comma-separated string
 formatAttrList :: Array Attr -> String
@@ -152,7 +152,7 @@ renderTree tree parentId = case tree of
     runSomeFold someFold \spec -> do
       -- Create fold node with enumeration and assembly info
       let enumStr = showEnumeration spec.enumerate
-          assemblyStr = showAssembly spec.assemble
+          assemblyStr = "siblings"
           gupStr = if isJust spec.gup then " {GUP}" else ""
           foldLabel = "FOLD \"" <> spec.name <> "\" [" <> enumStr <> " → " <> assemblyStr <> "]" <> gupStr
 
@@ -196,20 +196,12 @@ getSampleDatum :: forall a. Enumeration a -> Maybe a
 getSampleDatum = case _ of
   FromArray arr -> head arr
   FromTree { root } -> Just root
-  WithContext arr -> map _.datum (head arr)
 
 -- | Show enumeration type
 showEnumeration :: forall a. Enumeration a -> String
 showEnumeration = case _ of
   FromArray arr -> show (length arr) <> " items"
   FromTree _ -> "tree"
-  WithContext arr -> show (length arr) <> " ctx"
-
--- | Show assembly type
-showAssembly :: Assembly -> String
-showAssembly = case _ of
-  Siblings -> "siblings"
-  Nested -> "nested"
 
 -- | Generate style class definitions for Mermaid
 generateStyleDefinitions :: String

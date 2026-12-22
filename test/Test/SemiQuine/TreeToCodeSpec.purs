@@ -40,7 +40,7 @@ parabolaTree =
     , staticStr "id" "parabola-svg"
     , staticStr "class" "test-example"
     ]
-    [ forEach "circles" Circle parabolaData (\d -> show d.x) \d ->
+    [ forEach "circles" parabolaData (\d -> show d.x) \d ->
         elem Circle
           [ thunkedNum "cx" (scaleX d.x)
           , thunkedNum "cy" (scaleY d.y)

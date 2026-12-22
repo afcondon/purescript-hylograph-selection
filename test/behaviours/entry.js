@@ -36,7 +36,7 @@ const over = (milliseconds) => milliseconds === null ? Maybe.Nothing.value
   : new Maybe.Just({ duration: milliseconds, delay: Maybe.Nothing.value, staggerDelay: Maybe.Nothing.value, easing: new Maybe.Just(TransitionTypes.Linear.value) });
 const phase = (attrs, milliseconds) => new Maybe.Just({ attrs, transition: over(milliseconds) });
 const noPhase = Maybe.Nothing.value;
-const dots = (keys, template, gup) => svg([HATS.forEachWithGUP('dots')(Circle)(keys)((key) => key)(() => HATS.elem(Circle)(template)([]))(gup)]);
+const dots = (keys, template, gup) => svg([HATS.forEachWithGUP('dots')(keys)((key) => key)(() => HATS.elem(Circle)(template)([]))(gup)]);
 // Tick a render's transitions, `step` milliseconds at a time, until they end.
 const tickToTheEnd = (result, step = 25) => {
   if (result.transitions instanceof Maybe.Nothing) return;
@@ -103,7 +103,7 @@ window.scenarios = {
     fresh();
     const seen = [];
     const tree = (label) => div('outer', [
-      HATS.forEach('items')(Div)([{ key: 'a', label }])((d) => d.key)((d) =>
+      HATS.forEach('items')([{ key: 'a', label }])((d) => d.key)((d) =>
         HATS.withBehaviors([HATS.onClick(() => { seen.push(d.label); })])(div('item'))),
     ]);
     render(tree('first'));
@@ -123,7 +123,7 @@ window.scenarios = {
         classify: (hovered) => { asked.push(`${name} asked about ${hovered}`); return Behavior.Primary.value; },
         group: new Maybe.Just('check'),
       })])(div('static')),
-      HATS.forEach('items')(Div)([{ key: 'a', name }])((d) => d.key)((d) =>
+      HATS.forEach('items')([{ key: 'a', name }])((d) => d.key)((d) =>
         HATS.withBehaviors([HATS.onCoordinatedHighlight({
           identify: d.name + '-item',
           classify: (hovered) => { asked.push(`${d.name}-item asked about ${hovered}`); return Behavior.Neutral.value; },
@@ -164,7 +164,7 @@ window.scenarios = {
     fresh();
     const tree = (label) => div('outer', [
       HATS.withBehaviors([HATS.onClick(() => {})])(div('button')),
-      HATS.forEach('items')(Div)([{ key: 'a', label }])((d) => d.key)((d) =>
+      HATS.forEach('items')([{ key: 'a', label }])((d) => d.key)((d) =>
         HATS.withBehaviors([HATS.onClick(() => {})])(div('item'))),
     ]);
     render(tree('first'));
@@ -195,7 +195,7 @@ window.scenarios = {
   // dropped goes, and the fold's elements stay.
   fewerChildrenBesideAFold() {
     fresh();
-    const items = (keys) => HATS.forEach('items')(Div)(keys)((key) => key)((key) => div(`item-${key}`));
+    const items = (keys) => HATS.forEach('items')(keys)((key) => key)((key) => div(`item-${key}`));
     const ids = () => Array.from(document.getElementById('outer').children).map((child) => child.id);
     const seen = [];
     render(div('outer', [items(['x', 'y']), div('inner', [div('a'), div('b')]), div('after')]));
@@ -243,7 +243,7 @@ window.scenarios = {
   // The same for an element kept by a join: its template no longer names it.
   attributeRemovedFromAJoinItem() {
     fresh();
-    const tree = (attributes) => svg([HATS.forEach('dots')(Circle)(['a'])((key) => key)(() => HATS.elem(Circle)(attributes)([]))]);
+    const tree = (attributes) => svg([HATS.forEach('dots')(['a'])((key) => key)(() => HATS.elem(Circle)(attributes)([]))]);
     render(tree([HATS.staticNum('r')(2), HATS.staticStr('fill')('red')]));
     render(tree([HATS.staticNum('r')(3)]));
     return drawn();
@@ -262,7 +262,7 @@ window.scenarios = {
   // the join's: when the join comes back it does not find its old item there.
   staticElementWhereAJoinWas() {
     fresh();
-    const dots = (keys) => HATS.forEach('dots')(Circle)(keys)((key) => key)(() => HATS.elem(Circle)([HATS.staticNum('r')(1)])([]));
+    const dots = (keys) => HATS.forEach('dots')(keys)((key) => key)(() => HATS.elem(Circle)([HATS.staticNum('r')(1)])([]));
     render(svg([dots(['a'])]));
     render(svg([HATS.elem(Circle)([HATS.staticNum('r')(9)])([])]));
     const between = drawn();
@@ -312,7 +312,7 @@ window.scenarios = {
   updateANumericLabel() {
     fresh();
     const gup = { enter: noPhase, update: phase([], 100), exit: noPhase };
-    const labels = (text) => svg([HATS.forEachWithGUP('labels')(Text)(['a'])((key) => key)(() => HATS.elem(Text)([HATS.staticStr('textContent')(text)])([]))(gup)]);
+    const labels = (text) => svg([HATS.forEachWithGUP('labels')(['a'])((key) => key)(() => HATS.elem(Text)([HATS.staticStr('textContent')(text)])([]))(gup)]);
     render(labels('5'));
     const result = render(labels('6'));
     tickOnce(result, 50);
@@ -464,10 +464,10 @@ window.scenarios = {
       exit: phase([HATS.staticNum('r')(0)], 100),
     };
     const tree = (inner) => svg([
-      HATS.forEach('groups')(Element.Group.value)([{ key: 'g', inner }])((d) => d.key)((d) =>
+      HATS.forEach('groups')([{ key: 'g', inner }])((d) => d.key)((d) =>
         HATS.elem(Element.Group.value)([])([
           HATS.elem(Text)([HATS.staticStr('id')('label')])([]),
-          HATS.forEachWithGUP('dots')(Circle)(d.inner)((k) => k)((k) =>
+          HATS.forEachWithGUP('dots')(d.inner)((k) => k)((k) =>
             HATS.elem(Circle)([HATS.staticStr('id')(k), HATS.staticNum('r')(4)])([]))(gup),
         ])),
     ]);
@@ -494,7 +494,7 @@ window.scenarios = {
     fresh();
     const seen = [];
     const tree = (label) => div('outer', [
-      HATS.forEach('items')(Div)([{ key: 'a', label }])((d) => d.key)((d) =>
+      HATS.forEach('items')([{ key: 'a', label }])((d) => d.key)((d) =>
         div('item', [HATS.withBehaviors([HATS.onClick(() => { seen.push(d.label); })])(div('button'))])),
     ]);
     for (let i = 1; i < renders; i++) render(tree('first'));
@@ -510,10 +510,10 @@ window.scenarios = {
     const gup = { enter: phase([HATS.staticNum('r')(0)], 100), update: phase([], 100), exit: phase([HATS.staticNum('r')(0)], 100) };
     const tree = () => svg([
       HATS.elem(Text)([HATS.staticStr('textContent')('title'), HATS.staticStr('xlink:href')('#x')])([]),
-      HATS.forEach('groups')(Element.Group.value)(['g1', 'g2'])((k) => k)((g) =>
+      HATS.forEach('groups')(['g1', 'g2'])((k) => k)((g) =>
         HATS.elem(Element.Group.value)([HATS.staticStr('class')('group')])([
           HATS.withBehaviors([HATS.onClick(() => {})])(HATS.elem(Text)([HATS.staticStr('textContent')(g)])([])),
-          HATS.forEachWithGUP('dots')(Circle)(['a', 'b', 'c'])((k) => k)((k) =>
+          HATS.forEachWithGUP('dots')(['a', 'b', 'c'])((k) => k)((k) =>
             HATS.elem(Circle)([HATS.staticNum('r')(4), HATS.staticStr('fill')('red')])([]))(gup),
         ])),
     ]);
@@ -533,7 +533,7 @@ window.scenarios = {
     fresh();
     let calls = 0;
     const items = Array.from({ length: count }, (_, i) => `k${i}`);
-    const tree = () => svg([HATS.forEach('dots')(Circle)(items)((k) => { calls++; return k; })(() => HATS.elem(Circle)([HATS.staticNum('r')(1)])([]))]);
+    const tree = () => svg([HATS.forEach('dots')(items)((k) => { calls++; return k; })(() => HATS.elem(Circle)([HATS.staticNum('r')(1)])([]))]);
     render(tree());
     calls = 0;
     render(tree());
@@ -546,9 +546,9 @@ window.scenarios = {
     const Group = Element.Group.value;
     const dot = (id) => HATS.elem(Circle)([HATS.staticStr('id')(id)])([]);
     const tree = (rows) => svg([
-      HATS.forEach('rows')(Group)(rows)((row) => row.key)((row) =>
-        HATS.forEach('cells')(Circle)(row.cells)((c) => c)((c) => dot(`${row.key}-${c}`))),
-      HATS.forEach('pairs')(Circle)(['p'])((k) => k)((k) => HATS.semigroupTree.append(dot(`${k}-left`))(dot(`${k}-right`))),
+      HATS.forEach('rows')(rows)((row) => row.key)((row) =>
+        HATS.forEach('cells')(row.cells)((c) => c)((c) => dot(`${row.key}-${c}`))),
+      HATS.forEach('pairs')(['p'])((k) => k)((k) => HATS.semigroupTree.append(dot(`${k}-left`))(dot(`${k}-right`))),
     ]);
     const ids = () => Array.from(document.querySelectorAll('circle[id]')).map((el) => el.id);
     render(tree([{ key: 'r1', cells: ['x', 'y'] }, { key: 'r2', cells: ['z'] }]));
@@ -556,5 +556,33 @@ window.scenarios = {
     const kept = document.getElementById('r1-y');
     render(tree([{ key: 'r1', cells: ['y', 'w'] }]));
     return { first, second: ids(), keptIsTheSameNode: kept === document.getElementById('r1-y') };
+  },
+
+  // ---- Hylograph 2.0, phase 2: the alphabet --------------------------------
+
+  // A kept item whose template gives another kind of element this time.
+  itemKindChanges() {
+    fresh();
+    const tree = (kind) => svg([HATS.forEach('marks')(['a'])((k) => k)(() => HATS.elem(kind)([HATS.staticNum('x')(1)])([]))]);
+    render(tree(Circle));
+    render(tree(Element.Rect.value));
+    const afterChange = drawn();
+    render(tree(Element.Rect.value));
+    return [afterChange, drawn()];
+  },
+
+  // Two folds of one name under one parent: what the console is told.
+  sharedFoldNameWarnings() {
+    fresh();
+    const warnings = [];
+    const warn = console.warn;
+    console.warn = (message) => warnings.push(String(message).includes('two folds named "dots"'));
+    const fold = () => HATS.forEach('dots')(['a'])((k) => k)(() => HATS.elem(Circle)([])([]));
+    try {
+      render(svg([fold(), fold()]));
+      render(svg([fold(), fold()]));
+      render(svg([fold(), HATS.elem(Element.Group.value)([])([fold()])]));
+    } finally { console.warn = warn; }
+    return warnings;
   },
 };

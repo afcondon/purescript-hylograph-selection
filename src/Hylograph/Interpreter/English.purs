@@ -4,7 +4,6 @@ module Hylograph.Interpreter.English
   , describeAttr
   , showElemType
   , showEnumeration
-  , showAssembly
   , indent
   ) where
 
@@ -18,7 +17,7 @@ import Data.Array (length, null)
 import Data.Foldable (for_)
 import Data.Maybe (Maybe(..), isJust)
 import Data.Tuple (snd)
-import Hylograph.HATS (Tree(..), Attr(..), Enumeration(..), Assembly(..), runSomeFold)
+import Hylograph.HATS (Tree(..), Attr(..), Provenance(..), Enumeration(..), runSomeFold)
 import Hylograph.Element.Types (ElementType(..))
 
 -- | Run the English interpreter on a tree
@@ -40,7 +39,8 @@ describeTree tree level = case tree of
   MkFold someFold ->
     runSomeFold someFold \spec -> do
       let enumDesc = showEnumeration spec.enumerate
-      let assemblyDesc = showAssembly spec.assemble
+      -- Every fold draws its items as siblings.
+      let assemblyDesc = "siblings at same level"
       tell $ indent level <> "Fold \"" <> spec.name <> "\" over " <> enumDesc
       tell $ " → " <> assemblyDesc <> "\n"
 
@@ -64,9 +64,9 @@ describeTree tree level = case tree of
 -- | Describe an attribute in English
 describeAttr :: Attr -> String
 describeAttr = case _ of
-  StaticAttr name value ->
+  Attr Constant name value ->
     "Set " <> name <> " to \"" <> value <> "\""
-  ThunkedAttr name _ ->
+  Attr FromDatum name _ ->
     "Set " <> name <> " from data (dynamic)"
 
 -- | Show element type as English
@@ -121,13 +121,6 @@ showEnumeration :: forall a. Enumeration a -> String
 showEnumeration = case _ of
   FromArray arr -> show (length arr) <> " items from array"
   FromTree _ -> "tree nodes"
-  WithContext arr -> show (length arr) <> " items with context (depth, index)"
-
--- | Show assembly strategy as English
-showAssembly :: Assembly -> String
-showAssembly = case _ of
-  Siblings -> "siblings at same level"
-  Nested -> "nested structure"
 
 -- | Create indentation
 indent :: Int -> String

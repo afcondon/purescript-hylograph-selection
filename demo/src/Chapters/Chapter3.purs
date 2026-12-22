@@ -135,7 +135,7 @@ dataTree =
   in
     elem SVG
       [ F.viewBox 0.0 0.0 panelW panelH, F.width panelW, F.height panelH ]
-      [ forEach "tuples" Group entries _.key \e ->
+      [ forEach "tuples" entries _.key \e ->
           let y = 8.0 + Int.toNumber e.keyIdx * (boxH + gap)
           in withBehaviors [ hlKey e.key ] $
              elem Group [ F.transform ("translate(0," <> show y <> ")") ]
@@ -179,7 +179,7 @@ wrap children =
 
 domainDots :: Tree
 domainDots =
-  forEach "keys" Group entries _.key \e ->
+  forEach "keys" entries _.key \e ->
     let y = keyY e.keyIdx
     in withBehaviors [ hlKey e.key ] $
        elem Group [ F.transform ("translate(" <> show leftX <> "," <> show y <> ")") ]
@@ -203,7 +203,7 @@ domainDots =
 
 codomainDots :: Tree
 codomainDots =
-  forEach "values" Group uniqueValues _.value \v ->
+  forEach "values" uniqueValues _.value \v ->
     let y = valY v.idx
     in withBehaviors [ hlVal v.value ] $
        elem Group [ F.transform ("translate(" <> show rightX <> "," <> show y <> ")") ]
@@ -227,7 +227,7 @@ codomainDots =
 
 arrows :: Tree
 arrows =
-  forEach "arrows" Path entries _.key \e ->
+  forEach "arrows" entries _.key \e ->
     let
       y1 = keyY e.keyIdx
       y2 = valY e.valIdx

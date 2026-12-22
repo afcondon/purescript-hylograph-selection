@@ -42,7 +42,7 @@ sampleTree =
   in
     elem SVG
       [ F.viewBox 0.0 0.0 svgW svgH, F.width svgW, F.height svgH ]
-      [ forEach "bars" Group sampleData _.label \d ->
+      [ forEach "bars" sampleData _.label \d ->
           let
             x = 18.0 + Int.toNumber d.idx * (barW + gap)
             h = d.value

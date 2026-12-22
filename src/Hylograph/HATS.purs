@@ -6,11 +6,10 @@
 -- | and an interpreter walks the tree. No recursion-scheme library or
 -- | cata/ana/hylo machinery is used.
 -- |
--- | The core insight: a visualization is a **transduction** from data to DOM,
--- | composed of two orthogonal choices:
--- |
--- | - **Enumeration**: How to traverse/extract elements from input (coalgebra)
--- | - **Assembly**: How to structure the output DOM (algebra)
+-- | A fold node holds an **enumeration** (how to get the items out of the
+-- | input: the coalgebra) and a **template** (what to draw for one item).
+-- | Every fold draws its items as siblings, in the order of the data, each
+-- | one element with one key. To nest, put a fold inside a template.
 -- |
 -- | This version uses existentially-scoped data binding:
 -- | - `Tree` has no type parameter - all trees compose freely with `<>`
@@ -19,15 +18,17 @@
 module Hylograph.HATS
   ( Tree(..)
   , Enumeration(..)
-  , Assembly(..)
   , TraversalOrder(..)
-  , GUPSpec(..)
-  , PhaseSpec(..)
+  , GUPSpec
+  , PhaseSpec
   , SomeFold
   , FoldSpec
   , mkSomeFold
   , runSomeFold
   , Attr(..)
+  , Provenance(..)
+  , attrName
+  , attrValue
   , ThunkedBehavior(..)
   -- Smart constructors
   , elem
@@ -39,7 +40,6 @@ module Hylograph.HATS
   , forEachP
   , forEachWithGUP
   , fromTree
-  , preserveTree
   -- Finally tagless projection
   , class Project
   , project
@@ -102,7 +102,7 @@ import Hylograph.Transition.Types (TransitionConfig)
 -- |
 -- | Only three constructors:
 -- | - `Elem` - A DOM element with attributes, children, and behaviors
--- | - `MkFold` - An existentially-wrapped iteration (enumerate, transform, assemble)
+-- | - `MkFold` - An existentially-wrapped iteration (an enumeration and a template)
 -- | - `Empty` - Nothing to render
 data Tree
   = Elem
@@ -116,7 +116,8 @@ data Tree
 
   | Empty
 
--- | Semigroup instance: trees combine as siblings
+-- | Semigroup instance: trees combine as the children of one `Group`
+-- | (see `siblings`).
 -- |
 -- | This enables compositional chart building:
 -- | ```purescript
@@ -162,26 +163,35 @@ runSomeFold (SomeFold f) k = f k
 -- | Inside the template, attributes and behaviors capture the datum
 -- | via closures - the datum is "baked in" at template evaluation time.
 type FoldSpec a =
-  { name :: String                    -- Selection name for retrieval
-  , elementType :: ElementType        -- Element type for GUP scoping
+  { name :: String                    -- The fold's name: its items are found by it, so it is unique under one parent
   , enumerate :: Enumeration a        -- How to get elements from input
-  , assemble :: Assembly              -- How to structure output
   , keyFn :: a -> String              -- Identity function for diffing
   , template :: a -> Tree             -- How to visualize one element
-  , gup :: Maybe (GUPSpec a)          -- Optional enter/update/exit
+  , gup :: Maybe GUPSpec              -- Optional enter/update/exit
   }
 
 -- ============================================================================
--- Attributes (Thunked)
+-- Attributes
 -- ============================================================================
 
--- | Attribute type - either static or a thunk (closure).
--- |
--- | Thunked attributes capture their datum value at construction time.
--- | The interpreter just invokes the thunk to get the value.
-data Attr
-  = StaticAttr String String          -- name, value
-  | ThunkedAttr String (Unit -> String)  -- name, thunk that produces value
+-- | An attribute: a name and the value it has. The value is always known
+-- | when the attribute is made (a template has its datum in hand), so
+-- | nothing is deferred. `Provenance` records where the value came from,
+-- | for the interpreters that describe a tree instead of drawing it.
+data Attr = Attr Provenance String String  -- provenance, name, value
+
+-- | Where an attribute's value came from.
+data Provenance
+  = Constant   -- written in the tree (`staticStr`, `staticNum`)
+  | FromDatum  -- computed from the datum in a template (`thunkedStr`, `thunkedNum`)
+
+derive instance Eq Provenance
+
+attrName :: Attr -> String
+attrName (Attr _ name _) = name
+
+attrValue :: Attr -> String
+attrValue (Attr _ _ value) = value
 
 -- ============================================================================
 -- Behaviors (Thunked)
@@ -236,7 +246,6 @@ data Enumeration a
       , order :: TraversalOrder
       , includeInternal :: Boolean
       }
-  | WithContext (Array { datum :: a, depth :: Int, index :: Int })
 
 -- | Traversal order for tree enumeration
 data TraversalOrder
@@ -244,38 +253,19 @@ data TraversalOrder
   | BreadthFirst
 
 -- ============================================================================
--- Assembly (Algebra - how to fold/structure output)
--- ============================================================================
-
--- | How to structure the output DOM.
--- |
--- | NOT YET HONOURED BY THE DOM INTERPRETER. `InterpreterTick` never reads a
--- | fold's `assemble` field: every fold is rendered as siblings, so `Nested`
--- | draws exactly what `Siblings` does. The English, Mermaid, MetaHATS and
--- | SemiQuine interpreters report the field; none of them acts on it either.
--- | To nest output today, put a fold inside a template (a fold of rows whose
--- | template holds a fold of cells), which every interpreter does handle.
--- | Found 2026-11-18 while checking claims for the film series; what `Nested`
--- | should mean under a keyed update is an open design question, not a bug
--- | with an obvious fix.
-data Assembly
-  = Siblings  -- All elements as siblings at the same level
-  | Nested    -- Intended: preserve input structure in output (see above)
-
--- ============================================================================
 -- GUP (General Update Pattern)
 -- ============================================================================
 
 -- | Specification for differential updates (enter/update/exit).
-type GUPSpec a =
-  { enter :: Maybe (PhaseSpec a)
-  , update :: Maybe (PhaseSpec a)
-  , exit :: Maybe (PhaseSpec a)
+type GUPSpec =
+  { enter :: Maybe PhaseSpec
+  , update :: Maybe PhaseSpec
+  , exit :: Maybe PhaseSpec
   }
 
 -- | Specification for one phase of GUP
-type PhaseSpec a =
-  { attrs :: Array Attr  -- Note: uses thunked Attr now
+type PhaseSpec =
+  { attrs :: Array Attr
   , transition :: Maybe TransitionConfig
   }
 
@@ -304,7 +294,10 @@ fold spec = MkFold (mkSomeFold spec)
 empty :: Tree
 empty = Empty
 
--- | Combine multiple trees as siblings
+-- | Combine multiple trees under one `Group`. This is what `<>` does: two
+-- | trees appended are one SVG `g` holding both (groups made this way are
+-- | merged, so `a <> b <> c` is one group of three). A `Group` is an SVG
+-- | element, so in HTML put the trees in an element of your own instead.
 siblings :: Array Tree -> Tree
 siblings trees =
   case flatten trees of
@@ -337,7 +330,7 @@ siblings trees =
 -- | the template function. Use attr constructors that capture values:
 -- |
 -- | ```purescript
--- | forEach "circles" Circle points _.id \pt ->
+-- | forEach "circles" points _.id \pt ->
 -- |   elem Circle
 -- |     [ thunkedNum "cx" pt.x
 -- |     , thunkedNum "cy" pt.y
@@ -347,16 +340,13 @@ siblings trees =
 forEach
   :: forall a
    . String                    -- Name
-  -> ElementType               -- Element type for scoping
   -> Array a                   -- Data
   -> (a -> String)             -- Key function
   -> (a -> Tree)               -- Template (datum captured in closures)
   -> Tree
-forEach name elementType items keyFn template = MkFold $ mkSomeFold
+forEach name items keyFn template = MkFold $ mkSomeFold
   { name
-  , elementType
   , enumerate: FromArray items
-  , assemble: Siblings
   , keyFn
   , template
   , gup: Nothing
@@ -366,27 +356,26 @@ forEach name elementType items keyFn template = MkFold $ mkSomeFold
 forEachWithGUP
   :: forall a
    . String
-  -> ElementType
   -> Array a
   -> (a -> String)
   -> (a -> Tree)
-  -> GUPSpec a
+  -> GUPSpec
   -> Tree
-forEachWithGUP name elementType items keyFn template gupSpec = MkFold $ mkSomeFold
+forEachWithGUP name items keyFn template gupSpec = MkFold $ mkSomeFold
   { name
-  , elementType
   , enumerate: FromArray items
-  , assemble: Siblings
   , keyFn
   , template
   , gup: Just gupSpec
   }
 
--- | Unfold a tree structure to flat output
+-- | Draw every node of a tree structure, as flat siblings in traversal
+-- | order. The nesting of the data is not reproduced in the output: one
+-- | flat keyed join is what lets a node keep its identity when the
+-- | structure above it changes.
 fromTree
   :: forall a
    . String
-  -> ElementType
   -> a
   -> (a -> Array a)
   -> (a -> String)
@@ -394,34 +383,9 @@ fromTree
   -> Boolean
   -> (a -> Tree)
   -> Tree
-fromTree name elementType root children keyFn order includeInternal template = MkFold $ mkSomeFold
+fromTree name root children keyFn order includeInternal template = MkFold $ mkSomeFold
   { name
-  , elementType
   , enumerate: FromTree { root, children, order, includeInternal }
-  , assemble: Siblings
-  , keyFn
-  , template
-  , gup: Nothing
-  }
-
--- | Unfold a tree structure, asking for the hierarchy to be preserved in the
--- | output. The DOM interpreter does not yet honour that request (see
--- | `Assembly`): today this draws the same flat siblings as `fromTree` with
--- | `DepthFirst` and `includeInternal = true`.
-preserveTree
-  :: forall a
-   . String
-  -> ElementType
-  -> a
-  -> (a -> Array a)
-  -> (a -> String)
-  -> (a -> Tree)
-  -> Tree
-preserveTree name elementType root children keyFn template = MkFold $ mkSomeFold
-  { name
-  , elementType
-  , enumerate: FromTree { root, children, order: DepthFirst, includeInternal: true }
-  , assemble: Nested
   , keyFn
   , template
   , gup: Nothing
@@ -456,7 +420,7 @@ instance projectArray :: Project (Array a) a where
 -- |
 -- | Use when you want to iterate over just the keys:
 -- | ```purescript
--- | forEachP "keys" Circle (MapKeys myMap) show \key -> ...
+-- | forEachP "keys" (MapKeys myMap) show \key -> ...
 -- | ```
 newtype MapKeys k v = MapKeys (Map k v)
 
@@ -489,13 +453,13 @@ instance projectMapEntries :: Ord k => Project (MapEntries k v) (Tuple k v) wher
 -- | mapDiagram m =
 -- |   elem SVG [...]
 -- |     [ -- Domain nodes from keys
--- |       forEachP "keys" Group (MapKeys m) show \key -> keyNode key
+-- |       forEachP "keys" (MapKeys m) show \key -> keyNode key
 -- |
 -- |     -- Codomain nodes from values (auto-deduplicated)
--- |     , forEachP "values" Group (MapValues m) show \value -> valueNode value
+-- |     , forEachP "values" (MapValues m) show \value -> valueNode value
 -- |
 -- |     -- Arrows from entries
--- |     , forEachP "arrows" Path (MapEntries m) (\(Tuple k _) -> show k) \(Tuple k v) ->
+-- |     , forEachP "arrows" (MapEntries m) (\(Tuple k _) -> show k) \(Tuple k v) ->
 -- |         arrow (keyPos k) (valuePos v)
 -- |     ]
 -- | ```
@@ -503,13 +467,12 @@ forEachP
   :: forall source target
    . Project source target
   => String                    -- Name
-  -> ElementType               -- Element type for scoping
   -> source                    -- Any Projectable source
   -> (target -> String)        -- Key function
   -> (target -> Tree)          -- Template
   -> Tree
-forEachP name elementType source keyFn template =
-  forEach name elementType (project source) keyFn template
+forEachP name source keyFn template =
+  forEach name (project source) keyFn template
 
 -- ============================================================================
 -- Behavior Combinators
@@ -528,31 +491,30 @@ withBehaviors bs = case _ of
 -- Attr Constructors
 -- ============================================================================
 
--- | Static string attribute (value known at build time)
+-- | An attribute whose value is written in the tree.
 staticStr :: String -> String -> Attr
-staticStr name value = StaticAttr name value
+staticStr name value = Attr Constant name value
 
--- | Static numeric attribute
+-- | A numeric attribute whose value is written in the tree.
 staticNum :: String -> Number -> Attr
-staticNum name value = StaticAttr name (show value)
+staticNum name value = Attr Constant name (show value)
 
--- | Thunked string attribute (captures a value)
--- |
--- | Use inside templates to capture datum-derived values:
+-- | An attribute whose value comes from the datum. Use inside templates:
 -- | ```purescript
 -- | \node -> elem Text [ thunkedStr "text-anchor" node.anchor ] []
 -- | ```
+-- | Nothing is deferred (the name is historical): the value is the one
+-- | given. It differs from `staticStr` only in what the describing
+-- | interpreters say of it (`cx(d)` where a constant is `cx`).
 thunkedStr :: String -> String -> Attr
-thunkedStr name value = ThunkedAttr name (\_ -> value)
+thunkedStr name value = Attr FromDatum name value
 
--- | Thunked numeric attribute (captures a value)
--- |
--- | Use inside templates to capture datum-derived values:
+-- | A numeric attribute whose value comes from the datum:
 -- | ```purescript
 -- | \node -> elem Circle [ thunkedNum "cx" node.x, thunkedNum "cy" node.y ] []
 -- | ```
 thunkedNum :: String -> Number -> Attr
-thunkedNum name value = ThunkedAttr name (\_ -> show value)
+thunkedNum name value = Attr FromDatum name (show value)
 
 -- ============================================================================
 -- Behavior Constructors
@@ -636,7 +598,7 @@ onInput = ThunkedInput
 -- |
 -- | Use inside forEach templates to capture datum:
 -- | ```purescript
--- | forEach "nodes" Circle nodes _.id \node ->
+-- | forEach "nodes" nodes _.id \node ->
 -- |   withBehaviors
 -- |     [ onCoordinatedHighlight
 -- |         { identify: node.name
@@ -671,7 +633,7 @@ onCoordinatedHighlight config = ThunkedCoordinatedHighlight
 -- | When tooltip is provided, it will show on hover (or based on showWhen trigger).
 -- |
 -- | ```purescript
--- | forEach "nodes" Circle nodes _.id \node ->
+-- | forEach "nodes" nodes _.id \node ->
 -- |   withBehaviors
 -- |     [ onCoordinatedHighlightWithTooltip
 -- |         { identify: node.name
@@ -706,7 +668,7 @@ onCoordinatedHighlightWithTooltip config = ThunkedCoordinatedHighlight
 -- | this behavior responds to ALL interaction triggers including brush regions.
 -- |
 -- | ```purescript
--- | forEach "points" Circle points _.id \pt ->
+-- | forEach "points" points _.id \pt ->
 -- |   withBehaviors
 -- |     [ onCoordinatedInteraction
 -- |         { identify: pt.id

@@ -424,7 +424,7 @@ boardTree name cfg cells =
               else elem Group [] []
 
           -- Cells
-          , forEach "cells" Group cells cellKey \cell ->
+          , forEach "cells" cells cellKey \cell ->
               let
                 x = Int.toNumber cell.col * cfg.cellSize
                 y = Int.toNumber cell.row * cfg.cellSize
@@ -484,13 +484,13 @@ chessBoardTreeNested cfg rows =
               ] []
 
           -- NESTED FOLDS: rows → cells
-          , forEach "rows" Group rows (\r -> "row-" <> show r.rowIndex) \row ->
+          , forEach "rows" rows (\r -> "row-" <> show r.rowIndex) \row ->
               let y = Int.toNumber row.rowIndex * cfg.cellSize
               in elem Group
                   [ thunkedStr "transform" ("translate(0," <> show y <> ")")
                   ]
                   [ -- Inner fold: cells within this row
-                    forEach "cells" Group row.cells (\c -> show c.row <> "-" <> show c.col) \cell ->
+                    forEach "cells" row.cells (\c -> show c.row <> "-" <> show c.col) \cell ->
                       let x = Int.toNumber cell.col * cfg.cellSize
                       in elem Group
                           [ thunkedStr "transform" ("translate(" <> show x <> ",0)")
@@ -604,7 +604,7 @@ boardTreeWithTiles cfg _ =
               []  -- Could add grid lines here
 
           -- Cells with bonus labels and tiles
-          , forEach "cells" Group cells cellKey \cell ->
+          , forEach "cells" cells cellKey \cell ->
               let
                 x = Int.toNumber cell.col * cfg.cellSize
                 y = Int.toNumber cell.row * cfg.cellSize
@@ -762,12 +762,12 @@ scrabbleBoardTreeNested cfg rows =
               ] []
 
           -- NESTED FOLDS: rows → cells
-          , forEach "rows" Group rows (\r -> "row-" <> show r.rowIndex) \row ->
+          , forEach "rows" rows (\r -> "row-" <> show r.rowIndex) \row ->
               let y = Int.toNumber row.rowIndex * cfg.cellSize
               in elem Group
                   [ thunkedStr "transform" ("translate(0," <> show y <> ")")
                   ]
-                  [ forEach "cells" Group row.cells (\c -> show c.row <> "-" <> show c.col) \cell ->
+                  [ forEach "cells" row.cells (\c -> show c.row <> "-" <> show c.col) \cell ->
                       let
                         x = Int.toNumber cell.col * cfg.cellSize
                         tileInset = 2.0

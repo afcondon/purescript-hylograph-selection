@@ -14,7 +14,7 @@ import Prelude
 import Data.Array (concat, drop, head, length, mapWithIndex, null, replicate) as Array
 import Data.Maybe (Maybe(..), isJust)
 import Data.String (joinWith) as String
-import Hylograph.HATS (Tree(..), Attr(..), Enumeration(..), Assembly(..), runSomeFold)
+import Hylograph.HATS (Tree(..), Attr(..), Provenance(..), Enumeration(..), runSomeFold)
 import Hylograph.Element.Types (ElementType(..))
 
 -- | Convert a HATS Tree to PureScript code
@@ -56,7 +56,6 @@ treeLines tree indentLevel = case tree of
     runSomeFold someFold \spec ->
       let
         enumCode = showEnumerationType spec.enumerate
-        assemblyCode = showAssemblyType spec.assemble
         gupCode = if isJust spec.gup then " -- with GUP" else ""
 
         -- Try to evaluate template with sample datum
@@ -70,7 +69,6 @@ treeLines tree indentLevel = case tree of
         [ indent indentLevel <> "fold"
         , indent (indentLevel + 1) <> "{ name: \"" <> spec.name <> "\""
         , indent (indentLevel + 1) <> ", enumerate: " <> enumCode
-        , indent (indentLevel + 1) <> ", assemble: " <> assemblyCode
         , indent (indentLevel + 1) <> ", template: \\d ->" <> gupCode
         ] <> templateCode <>
         [ indent (indentLevel + 1) <> "}" ]
@@ -115,31 +113,22 @@ attrsToLines attrs indentLevel =
 -- | Convert a single HATS attribute to code
 attrToCode :: Attr -> String
 attrToCode = case _ of
-  StaticAttr name value ->
+  Attr Constant name value ->
     "staticStr \"" <> name <> "\" \"" <> value <> "\""
-  ThunkedAttr name thunk ->
-    let evaluated = thunk unit
-    in "thunkedStr \"" <> name <> "\" (\\_ -> \"" <> evaluated <> "\")"
+  Attr FromDatum name value ->
+    "thunkedStr \"" <> name <> "\" \"" <> value <> "\""
 
 -- | Try to get a sample datum from an enumeration
 getSampleDatum :: forall a. Enumeration a -> Maybe a
 getSampleDatum = case _ of
   FromArray arr -> Array.head arr
   FromTree { root } -> Just root
-  WithContext arr -> map _.datum (Array.head arr)
 
 -- | Show enumeration as code
 showEnumerationType :: forall a. Enumeration a -> String
 showEnumerationType = case _ of
   FromArray arr -> "FromArray [...] -- " <> show (Array.length arr) <> " items"
   FromTree _ -> "FromTree {...}"
-  WithContext arr -> "WithContext [...] -- " <> show (Array.length arr) <> " items"
-
--- | Show assembly as code
-showAssemblyType :: Assembly -> String
-showAssemblyType = case _ of
-  Siblings -> "Siblings"
-  Nested -> "Nested"
 
 -- | Show element type as constructor
 showElemType :: ElementType -> String

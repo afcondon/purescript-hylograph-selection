@@ -178,7 +178,7 @@ mapDiagramTree cfg m =
 
       -- PROJECTION 1: MapEntries → Arrows
       -- Each entry (key, value) becomes an arrow path
-      [ forEachP "arrows" Path (MapEntries m) (\(Tuple k _) -> show k) \entry ->
+      [ forEachP "arrows" (MapEntries m) (\(Tuple k _) -> show k) \entry ->
           elem Path
             [ thunkedStr "d" (arrowPath entry)
             , F.fill "none"
@@ -189,7 +189,7 @@ mapDiagramTree cfg m =
 
       -- PROJECTION 2: MapKeys → Domain Nodes
       -- Each key becomes a node in the domain box
-      , forEachP "keys" Group (MapKeys m) show \key ->
+      , forEachP "keys" (MapKeys m) show \key ->
           elem Group
             [ thunkedStr "transform" ("translate(" <> show (leftBoxX + cfg.boxWidth - 20.0) <> "," <> show (keyY (show key)) <> ")")
             ]
@@ -212,7 +212,7 @@ mapDiagramTree cfg m =
       -- PROJECTION 3: MapValues → Codomain Nodes
       -- Each unique value becomes a node in the codomain box
       -- Note: MapValues auto-deduplicates - multiple keys → same value = one node
-      , forEachP "values" Group (MapValues m) show \value ->
+      , forEachP "values" (MapValues m) show \value ->
           elem Group
             [ thunkedStr "transform" ("translate(" <> show (rightBoxX + 20.0) <> "," <> show (valueY (show value)) <> ")")
             ]

@@ -50,7 +50,7 @@ barTree =
   in
     elem SVG
       [ F.viewBox 0.0 0.0 svgW svgH, F.width svgW, F.height svgH ]
-      [ forEach "bars" Group barData _.label \d ->
+      [ forEach "bars" barData _.label \d ->
           let
             x = 20.0 + Int.toNumber d.idx * (barW + gap)
             h = d.value
@@ -127,7 +127,7 @@ dotTree =
   in
     elem SVG
       [ F.viewBox 0.0 0.0 svgW svgH, F.width svgW, F.height svgH ]
-      [ forEach "dots" Group dotData _.name \d ->
+      [ forEach "dots" dotData _.name \d ->
           let x = startX + Int.toNumber d.idx * gap
           in
             elem Group [ F.transform ("translate(" <> show x <> "," <> show cy <> ")") ]
@@ -189,7 +189,7 @@ composedTree =
       [ F.viewBox 0.0 0.0 svgW svgH, F.width svgW, F.height svgH ]
       [ siblings
           [ -- Fragment 1: bars (translucent)
-            forEach "bars" Rect barData _.label \d ->
+            forEach "bars" barData _.label \d ->
               let
                 x = 20.0 + Int.toNumber d.idx * (barW + gap)
                 h = d.value
@@ -212,7 +212,7 @@ composedTree =
               ] []
 
           -- Fragment 3: dot markers
-          , forEach "markers" Circle barData _.label \d ->
+          , forEach "markers" barData _.label \d ->
               let
                 x = 20.0 + Int.toNumber d.idx * (barW + gap) + barW / 2.0
                 y = baseY - d.value

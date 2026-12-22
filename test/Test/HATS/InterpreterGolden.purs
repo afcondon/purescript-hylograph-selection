@@ -45,13 +45,13 @@ demoTrees =
     }
   , { name: "scatter"
     , tree: elem E.SVG []
-        [ forEach "points" E.Circle points _.id \p ->
+        [ forEach "points" points _.id \p ->
             elem E.Circle [ thunkedNum "cx" p.x, thunkedNum "cy" p.y, staticNum "r" 3.0 ] []
         ]
     }
   , { name: "scatter with phases"
     , tree: elem E.SVG []
-        [ forEachWithGUP "points" E.Circle points _.id
+        [ forEachWithGUP "points" points _.id
             (\p -> elem E.Circle [ thunkedNum "cx" p.x, thunkedStr "fill" p.id ] [])
             { enter: Just { attrs: [ staticNum "r" 0.0 ], transition: Just { duration: Milliseconds 300.0, delay: Nothing, staggerDelay: Nothing, easing: Nothing } }
             , update: Just { attrs: [], transition: Nothing }
@@ -61,22 +61,22 @@ demoTrees =
     }
   , { name: "nested folds"
     , tree: elem E.Div []
-        [ forEach "rows" E.Div [ { label: "one", parts: [ "x", "y" ] }, { label: "two", parts: [ "z" ] } ] _.label \row ->
+        [ forEach "rows" [ { label: "one", parts: [ "x", "y" ] }, { label: "two", parts: [ "z" ] } ] _.label \row ->
             elem E.Div [ thunkedStr "id" row.label ]
               [ elem E.Span [ thunkedStr "textContent" row.label ] []
-              , forEach "cells" E.Span row.parts identity \part ->
+              , forEach "cells" row.parts identity \part ->
                   elem E.Span [ thunkedStr "textContent" part ] []
               ]
         ]
     }
   , { name: "a tree, flattened"
     , tree: elem E.SVG []
-        [ fromTree "nodes" E.Circle 1 (\n -> if n < 4 then [ n * 2, n * 2 + 1 ] else []) show DepthFirst true \n ->
+        [ fromTree "nodes" 1 (\n -> if n < 4 then [ n * 2, n * 2 + 1 ] else []) show DepthFirst true \n ->
             elem E.Circle [ thunkedNum "r" 2.0 ] []
         ]
     }
   , { name: "appended"
-    , tree: elem E.Rect [] [] <> elem E.Circle [] [] <> forEach "none" E.Circle ([] :: Array Point) _.id (const empty)
+    , tree: elem E.Rect [] [] <> elem E.Circle [] [] <> forEach "none" ([] :: Array Point) _.id (const empty)
     }
   ]
 

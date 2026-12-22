@@ -304,7 +304,7 @@ renderSequence cfg startX railY items =
     positionedItems = computePositionedSequence cfg startX railY items
   in
     -- forEach over positioned items (fold phase via HATS)
-    forEach "sequence" Group positionedItems (\p -> show p.index) \pos ->
+    forEach "sequence" positionedItems (\p -> show p.index) \pos ->
       elem Group []
         [ renderGrammar cfg pos.x railY pos.grammar
         -- Connecting line to next (if not last)
@@ -370,7 +370,7 @@ renderChoice cfg x railY items =
     nearRail branchY = abs (branchY - railY) < cfg.cornerRadius
   in
     -- forEach over positioned branches (fold phase via HATS)
-    forEach "alternatives" Group positionedBranches (\b -> show b.index) \branch ->
+    forEach "alternatives" positionedBranches (\b -> show b.index) \branch ->
       elem Group []
         [ -- Entry curve/line to branch
           if nearRail branch.branchY

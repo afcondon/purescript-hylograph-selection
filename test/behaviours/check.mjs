@@ -134,6 +134,10 @@ try {
     second: ['r1-y', 'r1-w', 'p-left', 'p-right'],
     keptIsTheSameNode: true,
   });
+  // Hylograph 2.0, phase 2.
+  const mark = (tag) => [['svg', [], [[tag, ['data-hats-fold=marks', 'data-hats-key=a', 'x=1.0'], '']]]];
+  expect('a kept item whose template now gives a rect where it gave a circle', await run('itemKindChanges'), [mark('rect'), mark('rect')]);
+  expect('two folds of one name under one parent, drawn twice, then apart: warnings', await run('sharedFoldNameWarnings'), [true]);
   if (errors.length) { console.log(`FAIL the page threw: ${errors.join(' | ')}`); failed++; }
 } finally {
   await browser.close();

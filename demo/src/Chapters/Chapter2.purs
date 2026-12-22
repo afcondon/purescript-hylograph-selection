@@ -124,7 +124,7 @@ flatBoardTree =
     ]
     [ elem Group [ F.transform ("translate(" <> show padding <> "," <> show padding <> ")") ]
         [ border
-        , forEach "cells" Group flatCells cellKey \cell ->
+        , forEach "cells" flatCells cellKey \cell ->
             let
               x = Int.toNumber cell.col * cellSize
               y = Int.toNumber cell.row * cellSize
@@ -146,11 +146,11 @@ nestedBoardTree =
     ]
     [ elem Group [ F.transform ("translate(" <> show padding <> "," <> show padding <> ")") ]
         [ border
-        , forEach "rows" Group nestedRows (\r -> "row-" <> show r.rowIndex) \row ->
+        , forEach "rows" nestedRows (\r -> "row-" <> show r.rowIndex) \row ->
             let y = Int.toNumber row.rowIndex * cellSize
             in elem Group
                 [ staticStr "transform" ("translate(0," <> show y <> ")") ]
-                [ forEach "cells" Group row.cells cellKey \cell ->
+                [ forEach "cells" row.cells cellKey \cell ->
                     let x = Int.toNumber cell.col * cellSize
                     in
                       withBehaviors [ hlNestedCell cell.row ] $

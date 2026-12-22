@@ -160,7 +160,7 @@ dataArrayTree =
   in
     elem SVG
       [ F.viewBox 0.0 0.0 svgW svgH, F.width svgW, F.height svgH ]
-      [ forEach "data" Group indexedItems _.name \item ->
+      [ forEach "data" indexedItems _.name \item ->
           let y = 8.0 + Int.toNumber item.idx * (boxH + gap)
           in
             withBehaviors [ hlItem item.name ] $
@@ -190,12 +190,12 @@ treeFor :: FoldExample -> Tree
 treeFor = case _ of
   ExHTML ->
     elem Ul []
-      [ forEach "items" Li indexedItems _.name \item ->
+      [ forEach "items" indexedItems _.name \item ->
           elem Li [ staticStr "textContent" item.name ] []
       ]
   ExSVG ->
     elem SVG [ F.viewBox 0.0 0.0 200.0 200.0 ]
-      [ forEach "items" Circle indexedItems _.name \item ->
+      [ forEach "items" indexedItems _.name \item ->
           elem Circle
             [ F.cx 100.0
             , F.cy (20.0 + Int.toNumber item.idx * 36.0)
@@ -204,7 +204,7 @@ treeFor = case _ of
       ]
   ExMarkdown ->
     elem Group []
-      [ forEach "items" Text indexedItems _.name \item ->
+      [ forEach "items" indexedItems _.name \item ->
           elem Text [ staticStr "textContent" ("- " <> item.name) ] []
       ]
 
