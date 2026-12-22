@@ -1,16 +1,501 @@
---- hylograph-simulation-2.0.3/src/Hylograph/ForceEngine/Core.purs	1970-01-01 01:00:00
-+++ libs/hylograph-simulation/src/Hylograph/ForceEngine/Core.purs	2026-12-22 12:11:56
-@@ -78,7 +78,7 @@
+diff --git a/src/Hylograph/ForceEngine/Core.js b/src/Hylograph/ForceEngine/Core.js
+index 070a5fb..380e1fe 100644
+--- a/src/Hylograph/ForceEngine/Core.js
++++ b/src/Hylograph/ForceEngine/Core.js
+@@ -76,7 +76,8 @@ function pointerIn(container, event) {
+   return [event.clientX - box.left, event.clientY - box.top];
+ }
+ 
+-// One drag on one element. `subjectOf(event)` finds the simulation node,
++// One drag on one element. `subjectOf(event)` finds the simulation node
++// (asked again at every move, since an engine may replace its nodes),
+ // `frame` is the element whose coordinates the node lives in, and `release`
+ // decides what happens to the pin when the drag ends. The node keeps the
+ // offset from the pointer that it had when it was picked up.
+@@ -100,6 +101,7 @@ function attachDrag(element, subjectOf, frame, reheat, release) {
+ 
+   element.addEventListener('pointermove', function(event) {
+     if (!subject) return;
++    subject = subjectOf(event) || subject;
+     const [x, y] = pointerIn(frame(), event);
+     subject.fx = x + offset[0];
+     subject.fy = y + offset[1];
+@@ -108,6 +110,7 @@ function attachDrag(element, subjectOf, frame, reheat, release) {
+   const end = function(event) {
+     if (!subject) return;
+     if (element.hasPointerCapture(event.pointerId)) element.releasePointerCapture(event.pointerId);
++    subject = subjectOf(event) || subject;
+     release(subject);
+     subject = null;
+     element.style.cursor = 'grab';
+@@ -120,10 +123,33 @@ function attachDrag(element, subjectOf, frame, reheat, release) {
+   element.style.touchAction = 'none';
+ }
+ 
+-// Drag transformed group elements (like bubble packs). The node is the datum
+-// of the nearest ancestor of what was pressed with the class `module-pack`;
+-// the pointer is read in the coordinates of the container the selector names.
+-export function attachGroupDragWithReheat_(elements) {
++// Each drag below is given `{ element, node }`: the element to press and
++// how to find the simulation node it stands for, asked at every pointer
++// event (an engine may replace its node objects as it runs). Nothing is read off the
++// element.
++
++const releaseOnDrop = function(subject) {
++  subject.fx = null;
++  subject.fy = null;
++};
++
++// Drag a node: pinned under the pointer while held, released when let go.
++// The pointer is read in the coordinates of the element's parent, so a
++// zoomed or panned group is accounted for.
++export function attachDragWithReheat_(grips) {
++  return function(reheatCallback) {
++    return function() {
++      grips.forEach(function(grip) {
++        attachDrag(grip.element, function() { return grip.node(); }, function() { return grip.element.parentElement || grip.element; }, reheatCallback, releaseOnDrop);
++      });
++    };
++  };
++}
++
++// Drag transformed group elements (like bubble packs): a press anywhere
++// inside the group picks up its node, and the pointer is read in the
++// coordinates of the container the selector names.
++export function attachGroupDragWithReheat_(grips) {
+   return function(containerSelector) {
+     return function(reheatCallback) {
+       return function() {
+@@ -131,19 +157,8 @@ export function attachGroupDragWithReheat_(elements) {
+         if (!container) {
+           return;
+         }
+-        const subjectOf = function(event) {
+-          let el = event.target;
+-          while (el && !el.classList?.contains('module-pack')) {
+-            el = el.parentElement;
+-          }
+-          return el?.__data__;
+-        };
+-        const release = function(subject) {
+-          subject.fx = null;
+-          subject.fy = null;
+-        };
+-        elements.forEach(function(el) {
+-          attachDrag(el, subjectOf, function() { return container; }, reheatCallback, release);
++        grips.forEach(function(grip) {
++          attachDrag(grip.element, function() { return grip.node(); }, function() { return container; }, reheatCallback, releaseOnDrop);
+         });
+       };
+     };
+@@ -152,7 +167,7 @@ export function attachGroupDragWithReheat_(elements) {
+ 
+ // Drag with toggle-pinning behavior: a node stays pinned where it is
+ // dropped; pressing a pinned node and letting go within 3px unpins it.
+-export function attachPinningDrag_(elements) {
++export function attachPinningDrag_(grips) {
+   return function(reheatCallback) {
+     return function() {
+       const release = function(subject) {
+@@ -168,8 +183,8 @@ export function attachPinningDrag_(elements) {
+           subject._wasPinned = true;
+         }
+       };
+-      elements.forEach(function(el) {
+-        attachDrag(el, function() { return el.__data__; }, function() { return el.parentElement || el; }, reheatCallback, release);
++      grips.forEach(function(grip) {
++        attachDrag(grip.element, function() { return grip.node(); }, function() { return grip.element.parentElement || grip.element; }, reheatCallback, release);
+       });
+     };
+   };
+diff --git a/src/Hylograph/ForceEngine/Core.purs b/src/Hylograph/ForceEngine/Core.purs
+index 7df5aa2..51c4d61 100644
+--- a/src/Hylograph/ForceEngine/Core.purs
++++ b/src/Hylograph/ForceEngine/Core.purs
+@@ -56,6 +56,8 @@ module Hylograph.ForceEngine.Core
+   , startAnimation
+   , stopAnimation
+     -- * Drag Behavior
++  , Grip
++  , grip
+   , attachDragWithReheat
+   , attachGroupDragWithReheat
+   , attachPinningDrag
+@@ -69,7 +71,7 @@ import Prelude
+ 
+ import Data.Either (Either(..))
+ import Data.Traversable (for_)
+-import Effect (Effect, foreachE)
++import Effect (Effect)
+ import Hylograph.ForceEngine.Types (ManyBodyConfig, CollideConfig, LinkConfig, CenterConfig, ForceXConfig, ForceYConfig, RadialConfig)
+ import Hylograph.Forces as Pure
+ import Hylograph.Forces.Group (ungrouped)
+@@ -78,7 +80,6 @@ import Hylograph.Forces.ManyBody (everyPair)
  import Hylograph.Forces.Node as PureNode
  import Hylograph.Forces.Random as Random
  import Hylograph.Forces.Tick as Tick
 -import Hylograph.Interaction.Pointer as Pointer
-+import Hylograph.HATS.Drag as Pointer
  import Web.DOM.Element (Element)
  
  -- =============================================================================
---- hylograph-simulation-2.0.3/src/Hylograph/Simulation/HATS.purs	1970-01-01 01:00:00
-+++ libs/hylograph-simulation/src/Hylograph/Simulation/HATS.purs	2026-12-22 12:11:56
+@@ -328,36 +329,45 @@ stopAnimation cancel = cancel
+ -- Drag Behavior
+ -- =============================================================================
+ --
+--- Native Pointer Events throughout; no d3-drag. Each element's `__data__`
+--- is the simulation node it stands for (the convention the selection
+--- library keeps).
++-- Native Pointer Events throughout; no d3-drag. A drag is given each
++-- element together with the way to find the simulation node it stands for
++-- (a `Grip`); nothing is read off the element.
++
++-- | An element to press, and how to find the simulation node it stands
++-- | for. The node is asked for at every pointer event, because an engine may replace
++-- | its node objects as it runs (the WASM engine does). Where the nodes are
++-- | the same objects throughout, `grip` makes one from the node itself.
++type Grip node = { element :: Element, node :: Effect node }
++
++grip :: forall node. Element -> node -> Grip node
++grip element node = { element, node: pure node }
++
++foreign import attachDragWithReheat_ :: forall node. Array (Grip node) -> Effect Unit -> Effect Unit
+ 
+ -- | Drag nodes: reheat when a drag starts, pin the node under the pointer
+--- | while it lasts, release it when it ends. This is
+--- | `Hylograph.Interaction.Pointer.attachSimulationDrag` from
+--- | hylograph-selection, attached to each element.
+-attachDragWithReheat :: Array Element -> Effect Unit -> Effect Unit
+-attachDragWithReheat elements reheat =
+-  foreachE elements \element -> void $ Pointer.attachSimulationDrag element reheat
++-- | while it lasts, release it when it ends. The pointer is read in the
++-- | coordinates of each element's parent.
++attachDragWithReheat :: forall node. Array (Grip node) -> Effect Unit -> Effect Unit
++attachDragWithReheat = attachDragWithReheat_
+ 
+-foreign import attachGroupDragWithReheat_ :: Array Element -> String -> Effect Unit -> Effect Unit
++foreign import attachGroupDragWithReheat_ :: forall node. Array (Grip node) -> String -> Effect Unit -> Effect Unit
+ 
+ -- | Drag transformed group elements (like bubble packs)
+ -- |
+ -- | Unlike `attachDragWithReheat`, this takes a container selector and reads
+ -- | the pointer in that container's coordinates. Use it when dragging `<g>`
+--- | elements that have `transform` attributes. The node is the datum of the
+--- | nearest ancestor of what was pressed that has the class `module-pack`.
+-attachGroupDragWithReheat :: Array Element -> String -> Effect Unit -> Effect Unit
++-- | elements that have `transform` attributes. A press anywhere inside the
++-- | group picks up its node.
++attachGroupDragWithReheat :: forall node. Array (Grip node) -> String -> Effect Unit -> Effect Unit
+ attachGroupDragWithReheat = attachGroupDragWithReheat_
+ 
+-foreign import attachPinningDrag_ :: Array Element -> Effect Unit -> Effect Unit
++foreign import attachPinningDrag_ :: forall node. Array (Grip node) -> Effect Unit -> Effect Unit
+ 
+ -- | Drag with toggle-pinning behavior
+ -- |
+ -- | Unlike `attachDragWithReheat`, a node stays pinned where it is dropped.
+ -- | Pressing a pinned node and releasing it within 3px unpins it.
+-attachPinningDrag :: Array Element -> Effect Unit -> Effect Unit
++attachPinningDrag :: forall node. Array (Grip node) -> Effect Unit -> Effect Unit
+ attachPinningDrag = attachPinningDrag_
+ 
+ -- =============================================================================
+diff --git a/src/Hylograph/ForceEngine/Render.js b/src/Hylograph/ForceEngine/Render.js
+deleted file mode 100644
+index 8b63d17..0000000
+--- a/src/Hylograph/ForceEngine/Render.js
++++ /dev/null
+@@ -1,72 +0,0 @@
+-// FFI for fast tick updates
+-//
+-// Sets attributes straight from the datum bound to each element as
+-// `__data__` (the convention the selection library keeps). Plain DOM calls:
+-// no data join and no D3.
+-
+-const within = (selector, what) => {
+-  const group = document.querySelector(selector);
+-  return group ? group.querySelectorAll(what) : [];
+-};
+-
+-// Update circle positions (cx, cy) from bound data's x, y fields
+-export const updateCirclePositions_ = (selector) => () => {
+-  for (const el of within(selector, "circle")) {
+-    const d = el.__data__;
+-    el.setAttribute("cx", d.x);
+-    el.setAttribute("cy", d.y);
+-  }
+-};
+-
+-// Update line positions from swizzled link data
+-// Expects data with source.x, source.y, target.x, target.y
+-export const updateLinkPositions_ = (selector) => () => {
+-  for (const el of within(selector, "line")) {
+-    const d = el.__data__;
+-    el.setAttribute("x1", d.source.x);
+-    el.setAttribute("y1", d.source.y);
+-    el.setAttribute("x2", d.target.x);
+-    el.setAttribute("y2", d.target.y);
+-  }
+-};
+-
+-// Update group positions (transform) from bound data's x, y fields
+-// For bubble packs and other grouped visualizations
+-export const updateGroupPositions_ = (selector) => () => {
+-  for (const el of within(selector, "g.module-pack")) {
+-    const d = el.__data__;
+-    el.setAttribute("transform", `translate(${d.x},${d.y})`);
+-  }
+-};
+-
+-// Update tree link paths using current node positions
+-// Links have source/target as node IDs; we look up positions from the node circles
+-export const updateTreeLinkPaths_ = (selector) => () => {
+-  // Build a map from node ID to current position from circle elements
+-  const nodePositions = {};
+-  for (const el of within("#explorer-nodes", "circle")) {
+-    const d = el.__data__;
+-    if (d && d.id !== undefined) {
+-      nodePositions[d.id] = { x: d.x, y: d.y };
+-    }
+-  }
+-
+-  for (const el of within(selector, "path.tree-link")) {
+-    const d = el.__data__;
+-    const source = nodePositions[d.source];
+-    const target = nodePositions[d.target];
+-    if (!source || !target) {
+-      el.setAttribute("d", "");
+-      continue;
+-    }
+-    // Vertical bezier link path (same logic as PureScript verticalLinkPath)
+-    const midY = (source.y + target.y) / 2.0;
+-    el.setAttribute("d", `M${source.x},${source.y}C${source.x},${midY} ${target.x},${midY} ${target.x},${target.y}`);
+-  }
+-};
+-
+-// Generic position update with custom callback, which is given every
+-// element under the group.
+-export const updatePositions_ = (selector) => (callback) => () => {
+-  callback(Array.from(within(selector, "*")))();
+-};
+diff --git a/src/Hylograph/ForceEngine/Render.purs b/src/Hylograph/ForceEngine/Render.purs
+index e26669c..7a02dd4 100644
+--- a/src/Hylograph/ForceEngine/Render.purs
++++ b/src/Hylograph/ForceEngine/Render.purs
+@@ -1,155 +1,22 @@
+--- | Force Simulation Rendering
++-- | Type-safe names for the groups of a force layout's drawing.
+ -- |
+--- | FFI-optimized helpers for rendering force-directed graphs.
+--- |
+--- | IMPORTANT PATTERN: For simulations, bind data ONCE then update positions via FFI.
+--- | Do NOT use Tree API or data joins in tick callbacks - they are O(n) per tick.
+--- |
+--- | Correct usage:
+--- | ```purescript
+--- | -- Define group IDs (type-safe, no typos)
+--- | nodesGroup = GroupId "#my-nodes"
+--- | linksGroup = GroupId "#my-links"
+--- |
+--- | -- At initialization (once):
+--- | nodeSel <- appendData Circle nodes [cx _.x, cy _.y, ...]
+--- | linkSel <- appendData Line swizzledLinks [x1 (\l -> l.source.x), ...]
+--- |
+--- | -- In tick callback (every frame):
+--- | updateCirclePositions nodesGroup
+--- | updateLinkPositions linksGroup
+--- | ```
+--- |
+--- | The FFI updates set attributes straight from each element's bound datum:
+--- | O(n) DOM updates with no data join, and no D3.
++-- | This module used to hold `updateCirclePositions` and its relatives,
++-- | which wrote positions from a datum kept on each element. Since
++-- | hylograph-selection 2.0 no element carries a datum. To move a drawing
++-- | each tick, rerender it, or use `Hylograph.Simulation.HATS.tickUpdate`,
++-- | which finds elements by `data-id`.
+ module Hylograph.ForceEngine.Render
+-  ( -- * Type-safe Group IDs
+-    GroupId(..)
+-    -- * Position Updates (FFI-optimized)
+-  , updateCirclePositions
+-  , updateLinkPositions
+-  , updateGroupPositions
+-  , updateTreeLinkPaths
+-    -- * Custom Position Updates
+-  , updatePositions
++  ( GroupId(..)
+   ) where
+ 
+ import Prelude
+ 
+-import Data.Newtype (class Newtype, unwrap)
+-import Effect (Effect)
+-import Web.DOM.Element (Element)
+-
+--- =============================================================================
+--- Type-safe Group IDs
+--- =============================================================================
++import Data.Newtype (class Newtype)
+ 
+ -- | A type-safe wrapper for DOM selector strings.
+--- |
+--- | Use this to identify groups of elements for position updates.
+--- | The newtype provides compile-time checking that you're using
+--- | group IDs consistently, without any runtime overhead.
+--- |
+--- | Example:
+--- | ```purescript
+--- | -- Define once, use everywhere
+--- | packageNodes :: GroupId
+--- | packageNodes = GroupId "#package-nodes"
+--- |
+--- | moduleNodes :: GroupId
+--- | moduleNodes = GroupId "#module-nodes"
+--- | ```
+ newtype GroupId = GroupId String
+ 
+ derive instance Newtype GroupId _
+ derive newtype instance Eq GroupId
+ derive newtype instance Ord GroupId
+ derive newtype instance Show GroupId
+-
+--- =============================================================================
+--- FFI Imports (internal - take raw strings)
+--- =============================================================================
+-
+-foreign import updateCirclePositions_ :: String -> Effect Unit
+-foreign import updateLinkPositions_ :: String -> Effect Unit
+-foreign import updateGroupPositions_ :: String -> Effect Unit
+-foreign import updateTreeLinkPaths_ :: String -> Effect Unit
+-foreign import updatePositions_ :: String -> (Array Element -> Effect Unit) -> Effect Unit
+-
+--- =============================================================================
+--- Public API (type-safe GroupId)
+--- =============================================================================
+-
+--- | Update circle positions (cx, cy) from bound data's x, y fields.
+--- |
+--- | Assumes data bound to circles has `x :: Number` and `y :: Number` fields.
+--- | Uses D3's `selection.attr()` which reads from `__data__` on each element.
+--- |
+--- | Example:
+--- | ```purescript
+--- | nodesGroup :: GroupId
+--- | nodesGroup = GroupId "#nodes"
+--- |
+--- | updateCirclePositions nodesGroup
+--- | ```
+-updateCirclePositions :: GroupId -> Effect Unit
+-updateCirclePositions gid = updateCirclePositions_ (unwrap gid)
+-
+--- | Update line positions (x1, y1, x2, y2) from bound data's source/target nodes.
+--- |
+--- | Assumes data bound to lines has:
+--- | - `source :: { x :: Number, y :: Number, ... }`
+--- | - `target :: { x :: Number, y :: Number, ... }`
+--- |
+--- | This is the "swizzled link" format where source/target are node objects,
+--- | not integer indices. Use `Sim.getSwizzledLinks` after adding a Link force.
+--- |
+--- | Example:
+--- | ```purescript
+--- | linksGroup :: GroupId
+--- | linksGroup = GroupId "#links"
+--- |
+--- | updateLinkPositions linksGroup
+--- | ```
+-updateLinkPositions :: GroupId -> Effect Unit
+-updateLinkPositions gid = updateLinkPositions_ (unwrap gid)
+-
+--- | Update group positions (transform) from bound data's x, y fields.
+--- |
+--- | Selects `g.module-pack` elements and updates their transform attribute.
+--- | Assumes data bound to groups has `x :: Number` and `y :: Number` fields.
+--- |
+--- | Example:
+--- | ```purescript
+--- | nodesGroup :: GroupId
+--- | nodesGroup = GroupId "#nodes"
+--- |
+--- | updateGroupPositions nodesGroup
+--- | ```
+-updateGroupPositions :: GroupId -> Effect Unit
+-updateGroupPositions gid = updateGroupPositions_ (unwrap gid)
+-
+--- | Update tree link paths (d attribute) from bound data's source/target nodes.
+--- |
+--- | Expects data bound to path elements has:
+--- | - `source :: Int` (node ID)
+--- | - `target :: Int` (node ID)
+--- |
+--- | This function looks up node positions from the DOM (circles) and computes
+--- | vertical bezier paths. Used for animating tree links during transitions.
+--- |
+--- | Example:
+--- | ```purescript
+--- | linksGroup :: GroupId
+--- | linksGroup = GroupId "#explorer-links"
+--- |
+--- | updateTreeLinkPaths linksGroup
+--- | ```
+-updateTreeLinkPaths :: GroupId -> Effect Unit
+-updateTreeLinkPaths gid = updateTreeLinkPaths_ (unwrap gid)
+-
+--- | Generic position update with a custom setter, which is given every
+--- | element under the group; each element's bound datum is its `__data__`.
+--- | (Until 2026-11-18 the setter was handed a D3 selection.)
+-updatePositions :: GroupId -> (Array Element -> Effect Unit) -> Effect Unit
+-updatePositions gid = updatePositions_ (unwrap gid)
+diff --git a/src/Hylograph/ForceEngine/Simulation.purs b/src/Hylograph/ForceEngine/Simulation.purs
+index 44e54e8..7fd2d6d 100644
+--- a/src/Hylograph/ForceEngine/Simulation.purs
++++ b/src/Hylograph/ForceEngine/Simulation.purs
+@@ -723,11 +723,11 @@ updateGridXYAndReinit mXFn mYFn sim = do
+ -- |
+ -- | Example:
+ -- | ```purescript
+--- | elements <- select ".node" >>= selectAll
+--- | attachDrag elements sim
++-- | -- each element with the node it stands for
++-- | attachDrag [ Core.grip element node ] sim
+ -- | ```
+ attachDrag :: forall row linkRow.
+-  Array Element
++  Array (Core.Grip (SimulationNode row))
+   -> Simulation row linkRow
+   -> Effect Unit
+ attachDrag elements sim =
+@@ -742,11 +742,10 @@ attachDrag elements sim =
+ -- | Example:
+ -- | ```purescript
+ -- | -- For bubble packs inside a zoom group
+--- | packElements <- select ".module-pack" >>= selectAll
+--- | attachGroupDrag packElements "#zoom-group" sim
++-- | attachGroupDrag [ Core.grip packElement node ] "#zoom-group" sim
+ -- | ```
+ attachGroupDrag :: forall row linkRow.
+-  Array Element
++  Array (Core.Grip (SimulationNode row))
+   -> String  -- ^ Container selector (e.g., "#zoom-group")
+   -> Simulation row linkRow
+   -> Effect Unit
+@@ -764,11 +763,10 @@ attachGroupDrag elements containerSelector sim =
+ -- |
+ -- | Example:
+ -- | ```purescript
+--- | nodeElements <- select ".node" >>= selectAll
+--- | attachPinningDrag nodeElements sim
++-- | attachPinningDrag [ Core.grip element node ] sim
+ -- | ```
+ attachPinningDrag :: forall row linkRow.
+-  Array Element
++  Array (Core.Grip (SimulationNode row))
+   -> Simulation row linkRow
+   -> Effect Unit
+ attachPinningDrag elements sim =
+diff --git a/src/Hylograph/Simulation/HATS.purs b/src/Hylograph/Simulation/HATS.purs
+index cfe4bcc..51a4793 100644
+--- a/src/Hylograph/Simulation/HATS.purs
++++ b/src/Hylograph/Simulation/HATS.purs
 @@ -17,7 +17,7 @@
  -- | import Hylograph.Simulation.HATS (tickUpdate)
  -- |
@@ -20,3 +505,16 @@
  -- |
  -- | -- Initial render creates elements with full HATS tree
  -- | void $ rerender "#container" nodesTree
+diff --git a/test/PSD3VisualTest.purs b/test/PSD3VisualTest.purs
+index f3d0fc7..6695c00 100644
+--- a/test/PSD3VisualTest.purs
++++ b/test/PSD3VisualTest.purs
+@@ -194,7 +194,7 @@ setupWASMSimulationPSD3 coord = do
+ -- | Pure function: nodes → visualization spec
+ simulationTree :: forall r. String -> Array (Sim.SimulationNode r) -> Tree
+ simulationTree color nodes =
+-  forEach "sim-nodes" Circle nodes (\n -> show n.id) \node ->
++  forEach "sim-nodes" nodes (\n -> show n.id) \node ->
+     elem Circle
+       [ thunkedNum "cx" node.x
+       , thunkedNum "cy" node.y

@@ -1,0 +1,259 @@
+diff --git a/frontend/src/Component/CirclePackViz.purs b/frontend/src/Component/CirclePackViz.purs
+index 4ddd186..3c03a57 100644
+--- a/frontend/src/Component/CirclePackViz.purs
++++ b/frontend/src/Component/CirclePackViz.purs
+@@ -537,7 +537,7 @@ renderNodesHATS nodes callbacks = do
+ -- | Create the nodes tree for HATS rendering
+ createPackageNodesTree :: Array PackageNode -> Callbacks -> Tree
+ createPackageNodesTree nodes callbacks =
+-  forEach "packages" Group nodes nodeKey (packageNodeHATS callbacks)
++  forEach "packages" nodes nodeKey (packageNodeHATS callbacks)
+   where
+   nodeKey :: PackageNode -> String
+   nodeKey n = show n.id
+diff --git a/frontend/src/Viz/AnatomyBeeswarm.purs b/frontend/src/Viz/AnatomyBeeswarm.purs
+index 83389eb..4bba3f2 100644
+--- a/frontend/src/Viz/AnatomyBeeswarm.purs
++++ b/frontend/src/Viz/AnatomyBeeswarm.purs
+@@ -417,7 +417,7 @@ renderNodesHATS config nodes = do
+ 
+ createNodesTree :: Config -> Array AnatomyNode -> Tree
+ createNodesTree config nodes =
+-  forEach "anatomy-packages" Group nodes nodeKey (nodeHATS config)
++  forEach "anatomy-packages" nodes nodeKey (nodeHATS config)
+   where
+   nodeKey :: AnatomyNode -> String
+   nodeKey n = show n.id
+diff --git a/frontend/src/Viz/BubblePackBeeswarm.purs b/frontend/src/Viz/BubblePackBeeswarm.purs
+index f5f1f84..9f6a328 100644
+--- a/frontend/src/Viz/BubblePackBeeswarm.purs
++++ b/frontend/src/Viz/BubblePackBeeswarm.purs
+@@ -766,7 +766,7 @@ createPackageNodesTreeWithLinks callbacks nodes =
+   let posMap = buildModulePositionMap nodes
+       links = computeCrossPackageLinks nodes
+   in elem Group []
+-       [ forEach "packages" Group nodes nodeKey (packageNodeHATS callbacks)
++       [ forEach "packages" nodes nodeKey (packageNodeHATS callbacks)
+        , renderModuleDependencyLinks posMap links
+        ]
+   where
+diff --git a/frontend/src/Viz/DeclarationForceGraph.purs b/frontend/src/Viz/DeclarationForceGraph.purs
+index 74f619c..adc9aab 100644
+--- a/frontend/src/Viz/DeclarationForceGraph.purs
++++ b/frontend/src/Viz/DeclarationForceGraph.purs
+@@ -366,7 +366,7 @@ renderFullHATS config nodes edges neighborMap = do
+ -- | Build the nodes HATS tree
+ buildNodesTree :: Config -> Array DeclNode -> NeighborMap -> Tree
+ buildNodesTree config nodes neighborMap =
+-  forEach "decl-nodes" Group nodes (\n -> n.fullName) (declNodeElem config neighborMap)
++  forEach "decl-nodes" nodes (\n -> n.fullName) (declNodeElem config neighborMap)
+ 
+ -- | Render a single declaration node
+ declNodeElem :: Config -> NeighborMap -> DeclNode -> Tree
+diff --git a/frontend/src/Viz/DeclarationTreemap.purs b/frontend/src/Viz/DeclarationTreemap.purs
+index c076543..3d3cb60 100644
+--- a/frontend/src/Viz/DeclarationTreemap.purs
++++ b/frontend/src/Viz/DeclarationTreemap.purs
+@@ -296,7 +296,7 @@ buildTreemapSVG config positioned posMap =
+       Nothing -> false
+ 
+     children =
+-      [ forEach "decls" Group positioned (\pd -> pd.decl.name) (declarationCell config)
++      [ forEach "decls" positioned (\pd -> pd.decl.name) (declarationCell config)
+       ] <>
+         -- Skip dependency links in focused mode (the neighborhood overlay shows them)
+         if isFocusedMode then []
+diff --git a/frontend/src/Viz/DependencyNeighborhood.purs b/frontend/src/Viz/DependencyNeighborhood.purs
+index 130ec04..1a81f7b 100644
+--- a/frontend/src/Viz/DependencyNeighborhood.purs
++++ b/frontend/src/Viz/DependencyNeighborhood.purs
+@@ -330,7 +330,7 @@ renderFullHATS config nodes = do
+ -- | Build the nodes HATS tree
+ buildNodesTree :: Config -> Array NeighborNode -> Tree
+ buildNodesTree config nodes =
+-  forEach "nodes" Group nodes (\n -> n.moduleName <> "." <> n.name) (neighborNodeElem config)
++  forEach "nodes" nodes (\n -> n.moduleName <> "." <> n.name) (neighborNodeElem config)
+ 
+ -- | Render a single neighbor node
+ neighborNodeElem :: Config -> NeighborNode -> Tree
+@@ -399,7 +399,7 @@ neighborNodeElem config node =
+ -- | Build the links HATS tree
+ buildLinksTree :: NeighborNode -> Array NeighborNode -> Tree
+ buildLinksTree center neighbors =
+-  forEach "links" Group neighbors
++  forEach "links" neighbors
+     (\n -> n.moduleName <> "." <> n.name)
+     (neighborLinkElem center)
+ 
+diff --git a/frontend/src/Viz/ModuleBeeswarm.purs b/frontend/src/Viz/ModuleBeeswarm.purs
+index 4edefae..7d6372b 100644
+--- a/frontend/src/Viz/ModuleBeeswarm.purs
++++ b/frontend/src/Viz/ModuleBeeswarm.purs
+@@ -321,7 +321,7 @@ renderNodesHATS nodes = do
+ -- | Create the nodes tree for HATS rendering
+ createModuleNodesTree :: Array ModuleNode -> Tree
+ createModuleNodesTree nodes =
+-  forEach "modules" Group nodes nodeKey moduleNodeHATS
++  forEach "modules" nodes nodeKey moduleNodeHATS
+   where
+   nodeKey :: ModuleNode -> String
+   nodeKey n = show n.id
+@@ -656,7 +656,7 @@ renderNodesSinglePkgHATS nodes = do
+ -- | Create the nodes tree for single-package HATS rendering
+ createModuleNodesSinglePkgTree :: Array ModuleNode -> Tree
+ createModuleNodesSinglePkgTree nodes =
+-  forEach "modules" Group nodes nodeKey moduleNodeSinglePkgHATS
++  forEach "modules" nodes nodeKey moduleNodeSinglePkgHATS
+   where
+   nodeKey :: ModuleNode -> String
+   nodeKey n = show n.id
+@@ -990,7 +990,7 @@ renderAnatomyModuleNodesHATS config nodes = do
+ 
+ createAnatomyModuleNodesTree :: AnatomyModuleConfig -> Array AnatomyModuleNode -> Tree
+ createAnatomyModuleNodesTree config nodes =
+-  forEach "anatomy-modules" Group nodes nodeKey (anatomyModuleNodeHATS config)
++  forEach "anatomy-modules" nodes nodeKey (anatomyModuleNodeHATS config)
+   where
+   nodeKey :: AnatomyModuleNode -> String
+   nodeKey n = show n.id
+diff --git a/frontend/src/Viz/ModuleBubblePack.purs b/frontend/src/Viz/ModuleBubblePack.purs
+index ef97f2e..1122ca0 100644
+--- a/frontend/src/Viz/ModuleBubblePack.purs
++++ b/frontend/src/Viz/ModuleBubblePack.purs
+@@ -364,7 +364,7 @@ renderNodesHATS _config nodes = do
+ -- | Create the nodes tree for HATS rendering
+ createModuleNodesTree :: Array PackedModuleNode -> Tree
+ createModuleNodesTree nodes =
+-  forEach "modules" Group nodes nodeKey moduleNodeHATS
++  forEach "modules" nodes nodeKey moduleNodeHATS
+   where
+   nodeKey :: PackedModuleNode -> String
+   nodeKey n = show n.id
+diff --git a/frontend/src/Viz/ModuleTreemap.purs b/frontend/src/Viz/ModuleTreemap.purs
+index cc77aed..ff3ae67 100644
+--- a/frontend/src/Viz/ModuleTreemap.purs
++++ b/frontend/src/Viz/ModuleTreemap.purs
+@@ -273,8 +273,8 @@ buildModuleTreemapTree config renderData enableHighlighting =
+     ]
+     [ -- Modules as treemap cells
+       if enableHighlighting
+-        then forEach "modules" Group renderData _.name (moduleCellWithHighlighting config)
+-        else forEach "modules" Group renderData _.name (moduleCell config)
++        then forEach "modules" renderData _.name (moduleCellWithHighlighting config)
++        else forEach "modules" renderData _.name (moduleCell config)
+     ]
+ 
+ -- | Render a single module cell (paperwhite style)
+diff --git a/frontend/src/Viz/ModuleTreemapEnriched.purs b/frontend/src/Viz/ModuleTreemapEnriched.purs
+index 34a9e6a..4a97280 100644
+--- a/frontend/src/Viz/ModuleTreemapEnriched.purs
++++ b/frontend/src/Viz/ModuleTreemapEnriched.purs
+@@ -715,7 +715,7 @@ buildEnrichedTreemapTree config enriched =
+       , staticStr "style" "background: transparent; display: block; border-radius: 8px;"
+       ]
+       ( [ -- Module cells with declarations (rendered first = behind)
+-          forEach "modules" Group enriched _.name (enrichedModuleCell config)
++          forEach "modules" enriched _.name (enrichedModuleCell config)
+         ]
+         -- Dependency links layer (rendered last = on top, but pointer-events: none)
+         <> if config.showDependencyLinks
+diff --git a/frontend/src/Viz/PackageSetBeeswarm.purs b/frontend/src/Viz/PackageSetBeeswarm.purs
+index 2c86117..f797ea1 100644
+--- a/frontend/src/Viz/PackageSetBeeswarm.purs
++++ b/frontend/src/Viz/PackageSetBeeswarm.purs
+@@ -615,7 +615,7 @@ renderNodesHATS config nodes = do
+ -- | Create the nodes tree for HATS rendering
+ createPackageNodesTree :: Config -> Array PackageNode -> Tree
+ createPackageNodesTree config nodes =
+-  forEach "packages" Group nodes nodeKey (packageNodeHATS config)
++  forEach "packages" nodes nodeKey (packageNodeHATS config)
+   where
+   nodeKey :: PackageNode -> String
+   nodeKey n = show n.id
+diff --git a/frontend/src/Viz/PackageSetTreemap.purs b/frontend/src/Viz/PackageSetTreemap.purs
+index 1bc477b..37fb382 100644
+--- a/frontend/src/Viz/PackageSetTreemap.purs
++++ b/frontend/src/Viz/PackageSetTreemap.purs
+@@ -490,9 +490,9 @@ buildSVGTree config packageData enableHighlighting =
+         [ staticStr "class" "treemap-packages" ]
+         [ -- forEach: creates one group per package
+           if enableHighlighting
+-            then forEach "packages" Group packageData (\(PackageRenderData d) -> d.name)
++            then forEach "packages" packageData (\(PackageRenderData d) -> d.name)
+                    (packageGroupTreeWithHighlighting config)
+-            else forEach "packages" Group packageData (\(PackageRenderData d) -> d.name)
++            else forEach "packages" packageData (\(PackageRenderData d) -> d.name)
+                    (packageGroupTree config)
+         ]
+     , -- Dependency link layer (on top of packages, pointer-events: none)
+diff --git a/frontend/src/Viz/SystemSankey.purs b/frontend/src/Viz/SystemSankey.purs
+index 91e9a13..a6dd447 100644
+--- a/frontend/src/Viz/SystemSankey.purs
++++ b/frontend/src/Viz/SystemSankey.purs
+@@ -205,7 +205,7 @@ buildSankey width height nodes links labeledLinks =
+     ]
+   where
+   -- Links with gradient fills
+-  linksLayer = HATS.forEach "links" Path links (\l -> l.sourceName <> "→" <> l.targetName) \link ->
++  linksLayer = HATS.forEach "links" links (\l -> l.sourceName <> "→" <> l.targetName) \link ->
+     let
+       linkId = link.sourceName <> "→" <> link.targetName
+       linkIdx = fromMaybe 0 $ Array.findIndex (\l -> (l.sourceName <> "→" <> l.targetName) == linkId) links
+@@ -228,7 +228,7 @@ buildSankey width height nodes links labeledLinks =
+            ] []
+ 
+   -- Nodes
+-  nodesLayer = HATS.forEach "nodes" Rect nodes _.name \node ->
++  nodesLayer = HATS.forEach "nodes" nodes _.name \node ->
+     let
+       w = node.x1 - node.x0
+       nodeH = node.y1 - node.y0
+@@ -252,7 +252,7 @@ buildSankey width height nodes links labeledLinks =
+            ] []
+ 
+   -- Node labels
+-  nodeLabelsLayer = HATS.forEach "labels" Text nodes _.name \node ->
++  nodeLabelsLayer = HATS.forEach "labels" nodes _.name \node ->
+     let
+       nodeH = node.y1 - node.y0
+       isRightSide = node.x0 > width * 0.6
+@@ -284,7 +284,7 @@ buildSankey width height nodes links labeledLinks =
+            ] []
+ 
+   -- Edge labels (small italic text at midpoint of labeled links)
+-  edgeLabelsLayer = HATS.forEach "edge-labels" Text labeledLinks (\l -> l.sourceName <> "-label") \ll ->
++  edgeLabelsLayer = HATS.forEach "edge-labels" labeledLinks (\l -> l.sourceName <> "-label") \ll ->
+     HATS.elem Text
+       [ HATS.thunkedStr "x" (show ll.midX)
+       , HATS.thunkedStr "y" (show (ll.midY - 3.0))
+diff --git a/site-explorer/src/SiteExplorer/ForceGraph.purs b/site-explorer/src/SiteExplorer/ForceGraph.purs
+index 11d7975..6f69294 100644
+--- a/site-explorer/src/SiteExplorer/ForceGraph.purs
++++ b/site-explorer/src/SiteExplorer/ForceGraph.purs
+@@ -147,7 +147,7 @@ linksTree nodes links =
+     nodeMap = Map.fromFoldable $ map (\n -> n.id /\ n) nodes
+     getNode id = Map.lookup id nodeMap
+   in
+-  forEach "links" Line links (\l -> show l.source <> "-" <> show l.target) \link ->
++  forEach "links" links (\l -> show l.source <> "-" <> show l.target) \link ->
+     case getNode link.source, getNode link.target of
+       Just src, Just tgt ->
+         elem Line
+@@ -165,7 +165,7 @@ linksTree nodes links =
+ -- | Nodes tree with .node class for CSS styling and click handler
+ nodesTree :: ForceConfig -> (String -> Effect Unit) -> Array RouteNode -> Tree
+ nodesTree config onNodeClick nodes =
+-  forEach "nodes" Circle nodes (\n -> show n.id) \node ->
++  forEach "nodes" nodes (\n -> show n.id) \node ->
+     let
+       -- Node radius based on depth (like original)
+       radius = case node.depth of
+@@ -187,7 +187,7 @@ nodesTree config onNodeClick nodes =
+ -- | Labels tree (route names)
+ labelsTree :: Array RouteNode -> Tree
+ labelsTree nodes =
+-  forEach "labels" Text nodes (\n -> show n.id) \node ->
++  forEach "labels" nodes (\n -> show n.id) \node ->
+     let
+       -- Label offset based on depth (like original)
+       dy = case node.depth of

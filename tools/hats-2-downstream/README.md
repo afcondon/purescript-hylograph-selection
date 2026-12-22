@@ -9,7 +9,7 @@ records of the changes, not finished releases.
 
 | Library | Why it does not compile against 2.0 | Patch |
 |---|---|---|
-| hylograph-simulation 2.0.3 | imports `Hylograph.Interaction.Pointer` (removed); `attachSimulationDrag` is now in `Hylograph.HATS.Drag` | `hylograph-simulation-2.0.3.patch` |
+| hylograph-simulation 2.0.3 | imports `Hylograph.Interaction.Pointer` (removed); its drags and `ForceEngine.Render` read `__data__` off elements. See below: this one is a major version | `hylograph-simulation-2.0.3.patch`, `hylograph-simulation-2.0.3-browser-check.patch` |
 | hylograph-isometric 0.1.1 | `forEach` no longer takes an element type | `hylograph-isometric-0.1.1.patch` |
 | hylograph-onion 0.1.0 | the same | `hylograph-onion-0.1.0.patch` |
 | hylograph-music 0.4.2 | matches `Attr` and `Enumeration` constructors that are gone; needs cases for `Fragment` and `MkLazy` | `hylograph-music-0.4.2.patch` |
@@ -18,8 +18,50 @@ All four also declare `hylograph-selection <0.9.0` and need a range that
 admits 2.0.0. In the isometric patch `inPaintersOrder` keeps its
 element-type argument and ignores it; the release should drop the argument.
 
-hylograph-components, hylograph-layout-components and sigil-hats compile
-against 2.0 unchanged (their ranges still need widening).
+hylograph-components, hylograph-layout-components, sigil-hats and
+hylograph-simulation-halogen 0.6.1 compile against 2.0 unchanged (their
+ranges still need widening).
+
+Not checked here: hylograph-flow-render 0.8.0 and hylograph-flow-tables
+0.1.0 also take hylograph-selection (found by the survey on the MBP,
+`selection-2-coverage.md`). Their sources are not on the machine this was
+written on, so whether they compile against 2.0 is unknown.
+
+### hylograph-simulation becomes 3.0.0
+
+Against 2.0, as published: `attachDrag` works on elements HATS drew and no
+longer on elements made by hand; `attachPinningDrag` and `attachGroupDrag`
+are the reverse (and do nothing, silently, on HATS-drawn elements);
+`ForceEngine.Render.update*` throws. `sim-probe.mjs` shows each case.
+
+The patch (decided 2026-12-22):
+
+- The three drags take `Array (Grip node)`, each an element with the way to
+  find its node (`grip element node` where nodes are the same objects
+  throughout). Nothing is read off an element. The node is asked for at
+  every pointer event, because the WASM engine replaces its node objects
+  as it runs.
+- `ForceEngine.Render` keeps only `GroupId`. `updateCirclePositions` and
+  its relatives are gone; `Hylograph.Simulation.HATS.tickUpdate` does the
+  same by `data-id`, or rerender.
+- The library's `test/browser-check.mjs` observed the demo through
+  `__data__`; the second patch ports it to `data-hats-key` and `cx`/`cy`.
+  Ported, it passes 27 of 27 against 2.0, on both engines.
+
+With this, hylograph-selection need not keep `attachSimulationDrag` in
+`Hylograph.HATS.Drag` for the simulation library's sake.
+
+## Minard
+
+`minard.patch` is the whole change to Minard (frontend and site-explorer,
+at `timeline` 53ed42d): the migration script's rewrites and nothing by
+hand, 15 files. `minard-walk.mjs` and `minard-probe.mjs` operate its UI
+with real pointer and key events (hover, click through package, module and
+declaration, browser back, keys, toolbar buttons, coordinated highlight in
+ten views, wheel zoom and drag-pan in the namespace tree) and print a
+digest per step. Run against a 0.8.0 build and a 2.0 build of the same
+commit over copies of one database, the outputs are the same line for line
+(160 steps and 30 probes).
 
 ## Call sites
 
@@ -35,6 +77,14 @@ demos it changed 26 files. By hand after it:
   `Hylograph.Interaction.Brush` or the coordinated registry
   (`registerCoordinated`, `emitTrigger`) has no replacement: behaviours are
   made in `Hylograph.HATS` and capture their datum.
+- Removed with no replacement, each confirmed absent from 2.0's sources:
+  `transformCircles`, `setViewBox`, `removeElement`; `attachPointerDrag`,
+  `pointerPosition`; `onTooltip`, `onTooltipHide`; `preserveTree` and the
+  `Assembly` tree. `attachSimpleDrag` is no longer exported (the
+  interpreter keeps it for `onDrag`). `scrollToElement` is still exported
+  from `Hylograph.Behavior`; only its `Internal.Behavior.FFI` path is gone.
+- `GUPSpec` and `PhaseSpec` no longer take a type parameter; an annotation
+  `PhaseSpec a` becomes `PhaseSpec`.
 
 `hylograph-demos.patch` is the whole change to the demos' sources.
 
@@ -42,7 +92,9 @@ demos it changed 26 files. By hand after it:
 
 - A fold no longer wraps its items in a `g`. An item whose template is not
   one element gets one wrapper of its own.
-- `siblings` no longer flattens nested siblings into one group.
+- `siblings` and `<>` make a fragment: their trees are put in order where
+  the fragment is, with no `g` around them. Nested fragments are one
+  fragment.
 - No element carries `__data__`.
 
 Styles or code that select by nesting depth, or read `__data__`, will notice.

@@ -1,0 +1,88 @@
+--- test/browser-check.mjs	2026-12-22 17:19:07
++++ test/browser-check.mjs	2026-12-22 18:56:52
+@@ -33,7 +33,7 @@
+ 
+ const here = dirname(fileURLToPath(import.meta.url));
+ const demo = join(here, '../../purescript-hylograph-demos/simulation/public');
+ const { default: puppeteer } = await import(pathToFileURL(join(films, 'puppeteer-core/lib/esm/puppeteer/puppeteer-core.js')));
+ const CHROME = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
+ const PORT = Number(process.argv[2] || 4186);
+@@ -51,14 +51,13 @@
+   const sim = Sim.create({ alphaMin: 0.001, alphaDecay: 0.02, alphaTarget: 0, velocityRetention: 0.6 })();
+   Sim.setNodes(nodes)(sim)();
+   const zoom = make('g', { id: 'zoom', transform: 'translate(40,20) scale(2)' }, svg);
+-  const circles = nodes.slice(0, 3).map((node) => { const el = make('circle', { r: 12, cx: node.x, cy: node.y }, zoom); el.__data__ = node; return el; });
++  const circles = nodes.slice(0, 3).map((node) => make('circle', { r: 12, cx: node.x, cy: node.y }, zoom));
+   const pack = make('g', { class: 'module-pack', transform: 'translate(' + nodes[3].x + ',' + nodes[3].y + ')' }, zoom);
+-  pack.__data__ = nodes[3];
+   make('circle', { r: 14 }, pack);
+-  Sim.attachDrag([circles[0]])(sim)();
+-  Sim.attachPinningDrag([circles[1]])(sim)();
+-  Sim.attachGroupDrag([pack])('#zoom')(sim)();
+-  Sim.onTick(() => { circles.forEach((el) => { el.setAttribute('cx', el.__data__.x); el.setAttribute('cy', el.__data__.y); }); pack.setAttribute('transform', 'translate(' + nodes[3].x + ',' + nodes[3].y + ')'); })(sim)();
++  Sim.attachDrag([{ element: circles[0], node: () => nodes[0] }])(sim)();
++  Sim.attachPinningDrag([{ element: circles[1], node: () => nodes[1] }])(sim)();
++  Sim.attachGroupDrag([{ element: pack, node: () => nodes[3] }])('#zoom')(sim)();
++  Sim.onTick(() => { circles.forEach((el, i) => { el.setAttribute('cx', nodes[i].x); el.setAttribute('cy', nodes[i].y); }); pack.setAttribute('transform', 'translate(' + nodes[3].x + ',' + nodes[3].y + ')'); })(sim)();
+   window.nodes = nodes; window.sim = sim; window.running = () => Sim.isRunning(sim)();
+ `);
+ execFileSync('esbuild', [join(scratch, 'entry.js'), '--bundle', '--format=iife', `--outfile=${join(scratch, 'drag.js')}`, '--log-level=warning']);
+@@ -68,7 +67,7 @@
+   import * as Simulation from ${JSON.stringify(join(here, '../output/Hylograph.Simulation/index.js'))};
+   import * as Setup from ${JSON.stringify(join(here, '../output/Hylograph.ForceEngine.Setup/index.js'))};
+   import * as Emitter from ${JSON.stringify(join(here, '../output/Hylograph.Simulation.Emitter/index.js'))};
+-  import * as Pointer from ${JSON.stringify(join(here, '../output/Hylograph.Interaction.Pointer/index.js'))};
++  import * as Core from ${JSON.stringify(join(here, '../output/Hylograph.ForceEngine.Core/index.js'))};
+   import * as Maybe from ${JSON.stringify(join(here, '../output/Data.Maybe/index.js'))};
+   import { initWasm_ } from ${JSON.stringify(join(here, '../output/Hylograph.ForceEngine.WASM/foreign.js'))};
+   const wasm = new URLSearchParams(location.search).get('engine') === 'wasm';
+@@ -79,11 +78,11 @@
+   const start = () => {
+     const { handle, events } = Simulation.runSimulation({ engine: wasm ? Simulation.WASM.value : Simulation.Pure.value, setup, nodes, links: [], container: 'svg', alphaMin: 0.001 })();
+     const circles = nodes.map(() => { const el = document.createElementNS('http://www.w3.org/2000/svg', 'circle'); el.setAttribute('r', 14); svg.appendChild(el); return el; });
+-    const draw = () => handle.getNodes().forEach((d, i) => { circles[i].__data__ = d; circles[i].setAttribute('cx', d.x); circles[i].setAttribute('cy', d.y); });
++    const draw = () => handle.getNodes().forEach((d, i) => { circles[i].setAttribute('cx', d.x); circles[i].setAttribute('cy', d.y); });
+     window.ticks = 0; window.completed = 0;
+     Emitter.subscribe(events)((event) => () => { if (event instanceof Emitter.Tick) { window.ticks++; draw(); } if (event instanceof Emitter.Completed) window.completed++; })();
+     draw();
+-    circles.forEach((el) => Pointer.attachSimulationDrag(el)(handle.reheat)());
++    Core.attachDragWithReheat(circles.map((element, i) => ({ element, node: () => handle.getNodes()[i] })))(handle.reheat)();
+     window.handle = handle; window.draw = draw;
+     window.state = () => handle.getNodes().map((d) => ({ id: d.id, x: d.x, y: d.y, fx: d.fx, fy: d.fy }));
+     window.ready = true;
+@@ -134,7 +133,7 @@
+     return { page, problems };
+   };
+   const positions = (page) => page.evaluate(() => Array.from(document.querySelectorAll('#network-nodes circle'), (el) => [el.getAttribute('cx'), el.getAttribute('cy')]));
+-  const model = (page) => page.evaluate(() => Array.from(document.querySelectorAll('#network-nodes circle'), (el) => { const d = el.__data__.node || el.__data__; return [d.id, d.x, d.y]; }).sort((a, b) => a[0] - b[0]));
++  const model = (page) => page.evaluate(() => Array.from(document.querySelectorAll('#network-nodes circle'), (el) => [el.getAttribute('data-hats-key'), el.getAttribute('cx'), el.getAttribute('cy')]).sort((a, b) => a[0] < b[0] ? -1 : 1));
+   const atRest = async (page) => {
+     let last = JSON.stringify(await model(page));
+     for (let waited = 0; waited < 120000; waited += 400) {
+@@ -159,21 +158,21 @@
+   check(callsAtRest === callsAfterLoad, `the simulation never calls Math.random (${callsAfterLoad} calls to draw the network, ${callsAtRest - callsAfterLoad} while it ran to rest)`);
+ 
+   // Drag the first circle 90 px right and 60 px down.
+-  const grab = await first.page.evaluate(() => { const el = document.querySelector('#network-nodes circle'); const box = el.getBoundingClientRect(); const d = el.__data__.node || el.__data__; return { x: box.left + box.width / 2, y: box.top + box.height / 2, id: d.id, nodeX: d.x, nodeY: d.y }; });
++  const grab = await first.page.evaluate(() => { const el = document.querySelector('#network-nodes circle'); const box = el.getBoundingClientRect(); return { x: box.left + box.width / 2, y: box.top + box.height / 2, id: el.getAttribute('data-hats-key') }; });
+   const others = restFirst.filter(([id]) => id !== grab.id);
+   await first.page.mouse.move(grab.x, grab.y);
+   await first.page.mouse.down();
+   for (let step = 1; step <= 15; step++) { await first.page.mouse.move(grab.x + step * 6, grab.y + step * 4); await sleep(30); }
+   await sleep(300);
+-  const held = await first.page.evaluate((id) => { const el = Array.from(document.querySelectorAll('#network-nodes circle')).find((c) => (c.__data__.node || c.__data__).id === id); const box = el.getBoundingClientRect(); const d = el.__data__.node || el.__data__; return { x: box.left + box.width / 2, y: box.top + box.height / 2, fx: d.fx, fy: d.fy }; }, grab.id);
++  const held = await first.page.evaluate((id) => { const el = Array.from(document.querySelectorAll('#network-nodes circle')).find((c) => c.getAttribute('data-hats-key') === id); const box = el.getBoundingClientRect(); return { x: box.left + box.width / 2, y: box.top + box.height / 2 }; }, grab.id);
+   const offBy = Math.hypot(held.x - (grab.x + 90), held.y - (grab.y + 60));
+-  check(held.fx != null && held.fy != null && offBy < 3, `drag: the node is pinned under the pointer while held (${offBy.toFixed(2)} px from it)`);
++  check(offBy < 3, `drag: the node is pinned under the pointer while held (${offBy.toFixed(2)} px from it)`);
+   await first.page.mouse.up();
+   await sleep(500);
+-  const released = await first.page.evaluate((id) => { const d = Array.from(document.querySelectorAll('#network-nodes circle'), (c) => c.__data__.node || c.__data__).find((n) => n.id === id); return { fx: d.fx, fy: d.fy }; }, grab.id);
++  await sleep(1500); const let_go = await first.page.evaluate((id) => { const el = Array.from(document.querySelectorAll('#network-nodes circle')).find((c) => c.getAttribute('data-hats-key') === id); const box = el.getBoundingClientRect(); return { x: box.left + box.width / 2, y: box.top + box.height / 2 }; }, grab.id); const released = { movedOn: Math.hypot(let_go.x - held.x, let_go.y - held.y) };
+   const afterDrag = await model(first.page);
+   const disturbed = others.filter(([id, x, y]) => { const now = afterDrag.find((n) => n[0] === id); return now && (now[1] !== x || now[2] !== y); }).length;
+-  check(released.fx == null && released.fy == null && disturbed > 0, `drag: released on pointer up, and the simulation reheated (${disturbed} other nodes moved)`);
++  check(released.movedOn > 0.5 && disturbed > 0, `drag: released on pointer up (it moved on ${released.movedOn.toFixed(1)} px by itself), and the simulation reheated (${disturbed} other nodes moved)`);
+   check(first.problems.length === 0, `the page reported nothing${first.problems.length ? ': ' + first.problems[0] : ''}`);
+   await first.page.close();
+ 
