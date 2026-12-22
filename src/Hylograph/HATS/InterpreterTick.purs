@@ -88,12 +88,15 @@ rerenderTree doc container tree = do
   old <- case toMaybe drawn of
     -- A container never drawn into holds only what this draw puts there.
     Nothing -> removeChildElements container $> []
-    Just scenes -> Scene.refresh backend scenes
+    Just stage
+      | stage.settled -> pure stage.scenes
+      | otherwise -> Scene.refresh backend stage.scenes
+  asOf <- Stage.happeningsSoFar
   context <- isSvgElement container <#> if _ then SVGContext else HTMLContext
   let resolved = Scene.resolve context tree
   traverse_ (warnOnce <<< Scene.describeProblem) resolved.problems
   now <- Scene.applyPatch backend container old (Scene.diff old resolved.scenes)
-  Stage.writeStage container now
+  Stage.writeStage container asOf now
   moves <- { entering: _, updating: _, exiting: _ } <$> readBag moving.entering <*> readBag moving.updating <*> readBag moving.exiting
   pure
     { selections: Scene.selections now

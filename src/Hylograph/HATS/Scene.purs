@@ -279,6 +279,9 @@ type Patch =
   { children :: Array ChildPatch
   , removed :: Array Int
   , structural :: Boolean
+  , idle :: Boolean
+  -- ^ nothing to do here or below, and no join below: what was drawn can
+  -- be kept as it is, unvisited
   }
 
 -- | Old children are referred to by their index in the old list.
@@ -293,6 +296,7 @@ type MarkPatch =
   , attrs :: Attrs -- what the mark's attributes are once the ops are done
   , behaviors :: Array ThunkedBehavior
   , children :: Patch
+  , idle :: Boolean -- no ops, no behaviours before or after, children idle
   }
 
 data AttrOp
@@ -380,12 +384,14 @@ diff old new =
     kept = Array.mapMaybe oldIndex children
     keptSet = Set.fromFoldable kept
     removed = Array.filter (\index -> not (Set.member index keptSet)) (Array.mapWithIndex (\index _ -> index) old)
+    structural =
+      not (Array.null removed && Array.length kept == Array.length children && increasing kept)
+        || Array.any joinIsStructural children
   in
     { children
     , removed
-    , structural:
-        not (Array.null removed && Array.length kept == Array.length children && increasing kept)
-          || Array.any joinIsStructural children
+    , structural
+    , idle: not structural && all markIsIdle children
     }
   where
   oldIndex = case _ of
@@ -394,6 +400,9 @@ diff old new =
     _ -> Nothing
   joinIsStructural = case _ of
     PatchJoin _ join -> join.structural
+    _ -> false
+  markIsIdle = case _ of
+    PatchMark _ mark -> mark.idle
     _ -> false
 
 increasing :: Array Int -> Boolean
@@ -404,14 +413,17 @@ increasing indices = all identity (Array.zipWith (<) indices (Array.drop 1 indic
 -- | else is set, and what the new mark does not name is removed.
 diffMark :: forall h. Maybe Timing -> MarkOf h -> MarkOf Unit -> MarkPatch
 diffMark timing old new =
-  { ops:
-      Array.mapMaybe change new.attrs
-        <> Array.mapMaybe (\(Tuple name _) -> if hasAttr name new.attrs then Nothing else Just (RemoveAttr name)) old.attrs
+  { ops
   , attrs: new.attrs
   , behaviors: new.behaviors
-  , children: diff old.children new.children
+  , children
+  , idle: Array.null ops && Array.null old.behaviors && Array.null new.behaviors && children.idle
   }
   where
+  ops =
+    Array.mapMaybe change new.attrs
+      <> Array.mapMaybe (\(Tuple name _) -> if hasAttr name new.attrs then Nothing else Just (RemoveAttr name)) old.attrs
+  children = diff old.children new.children
   change (Tuple name value) =
     let
       current = lookupAttr name old.attrs
@@ -664,7 +676,12 @@ applyPatch backend parent old p = do
     CreateJoin join -> Just <<< Join <$> createJoin backend join
 
 patchMark :: forall h. Backend h -> MarkOf h -> MarkPatch -> Effect (MarkOf h)
-patchMark backend mark markPatch = do
+patchMark backend mark markPatch
+  | markPatch.idle = pure mark
+  | otherwise = patchMarkOps backend mark markPatch
+
+patchMarkOps :: forall h. Backend h -> MarkOf h -> MarkPatch -> Effect (MarkOf h)
+patchMarkOps backend mark markPatch = do
   forEachE markPatch.ops case _ of
     SetAttr name value -> backend.setAttr mark.handle name value
     RemoveAttr name -> backend.removeAttr mark.handle name

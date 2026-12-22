@@ -5,6 +5,7 @@
 module Hylograph.HATS.Stage
   ( readStage
   , writeStage
+  , happeningsSoFar
   , forgetStage
   , drawAttribute
   , undrawAttribute
@@ -24,8 +25,15 @@ import Effect (Effect)
 import Hylograph.HATS.Scene (Drawn)
 import Web.DOM.Element (Element)
 
-foreign import readStage :: Element -> Effect (Nullable (Array (Drawn Element)))
-foreign import writeStage :: Element -> Array (Drawn Element) -> Effect Unit
+-- | The scene drawn into a container, and whether it is still exactly what
+-- | is there (nothing has moved, entered or left since without a draw).
+foreign import readStage :: Element -> Effect (Nullable { scenes :: Array (Drawn Element), settled :: Boolean })
+
+-- | A count of everything that has changed an element without a draw.
+foreign import happeningsSoFar :: Effect Int
+
+-- | Keep the scene drawn into a container, as it stood at this count.
+foreign import writeStage :: Element -> Int -> Array (Drawn Element) -> Effect Unit
 foreign import forgetStage :: Element -> Effect Unit
 
 foreign import drawAttribute :: Element -> String -> String -> Effect Unit

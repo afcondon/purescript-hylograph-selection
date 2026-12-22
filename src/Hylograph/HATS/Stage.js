@@ -7,11 +7,20 @@
 // container element -> the scene drawn into it (an Array (Drawn Element))
 const stages = new WeakMap();
 
+// Anything that changes what an element shows without a draw (a move
+// begun, a tick, an enter or exit ending) advances this. A stage records
+// where it stood when last brought up to date; while it has not moved on,
+// and no form control is being watched, what was drawn is what is there.
+let happenings = 0;
+let controls = 0;
+
 export const readStage = (container) => () => {
   const stage = stages.get(container);
-  return stage === undefined ? null : stage;
+  if (stage === undefined) return null;
+  return { scenes: stage.scenes, settled: stage.asOf === happenings && controls === 0 };
 };
-export const writeStage = (container) => (scenes) => () => { stages.set(container, scenes); };
+export const happeningsSoFar = () => happenings;
+export const writeStage = (container) => (asOf) => (scenes) => () => { stages.set(container, { scenes, asOf }); };
 export const forgetStage = (container) => () => { stages.delete(container); };
 // For code that empties a container itself (clearContainer).
 export const forgetStageOf = (container) => { stages.delete(container); };
@@ -77,7 +86,9 @@ export const drawAttribute = (el) => (name) => (value) => () => {
   // remembered, so that `current` can tell when the user has moved it.
   if (name === 'value' && 'value' in el) {
     if (el.value !== value) el.value = value;
-    noteOf(el).control = value;
+    const note = noteOf(el);
+    if (note.control === undefined) controls += 1;
+    note.control = value;
   }
 };
 
@@ -93,6 +104,7 @@ export const undrawAttribute = (el) => (name) => () => {
 //   phase: 0 entering, 1 updating, 2 exiting
 //   moves: [{ name, fromText }]   held: [[name, value]]
 export const beginMoves = (el) => (phase) => (moves) => (held) => () => {
+  happenings += 1;
   const note = noteOf(el);
   const numbers = moves.map((move) => {
     const number = (note.moves.get(move.name) || 0) + 1;
@@ -121,13 +133,14 @@ export const tickAttribute = (el) => (name) => (number) => (value) => () => {
   if (!note || note.moves.get(name) !== number) return false;
   writeAttribute(el, name, value);
   note.live.set(name, value);
+  happenings += 1;
   return true;
 };
 
 // A move has ended: the attribute is where the tree said.
 export const endMove = (el) => (name) => (number) => () => {
   const note = notes.get(el);
-  if (note && note.moves.get(name) === number) note.live.delete(name);
+  if (note && note.moves.get(name) === number) { note.live.delete(name); happenings += 1; }
 };
 
 // An enter has ended: what only the enter phase named goes, unless a draw
@@ -137,6 +150,7 @@ export const endEnter = (el) => () => {
   if (!note || !note.held) return;
   const held = note.held;
   note.held = null;
+  happenings += 1;
   for (const [name, number] of held) {
     if (note.moves.get(name) !== number) continue;
     note.live.delete(name);
@@ -150,6 +164,7 @@ export const endExit = (el) => (phase) => () => {
   const note = notes.get(el);
   if (!note || note.phase !== phase) return;
   note.gone = true;
+  happenings += 1;
   if (el.parentNode) el.parentNode.removeChild(el);
 };
 
