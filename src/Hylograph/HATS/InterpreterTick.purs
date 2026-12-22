@@ -47,7 +47,7 @@ import Web.DOM.Document (Document)
 import Web.HTML (window)
 import Web.HTML.Window (document)
 import Web.HTML.HTMLDocument as HTMLDocument
-import Data.Nullable (Nullable, toNullable)
+import Data.Nullable (Nullable, toMaybe, toNullable)
 
 -- | Selection map - named selections for later access
 type SelectionMap = Map String (Array Element)
@@ -64,6 +64,14 @@ type InterpResult =
   , entering :: Array (Array ElementTransitions)
   , updating :: Array (Array ElementTransitions)
   , exiting :: Array (Array ElementTransitions)
+  }
+
+-- | One element of a tree: what `Elem` carries.
+type ElemSpec =
+  { elemType :: ElementType
+  , attrs :: Array Attr
+  , children :: Array Tree
+  , behaviors :: Array ThunkedBehavior
   }
 
 -- | Result of processing a tree node - tracks how many DOM elements were created
@@ -146,8 +154,8 @@ rerenderTree doc parent tree = do
     -- reshaped. A kept element is given this tree's attributes, and loses
     -- those an earlier tree gave it that this one does not name.
     Elem spec -> do
-      existingChildren <- getChildElements p
-      el <- case Array.index existingChildren domIdx of
+      existingChild <- childElementAt p domIdx
+      el <- case toMaybe existingChild of
         Just existing -> do
           kept <- isStaticElementOfKind existing (elementNamespace spec.elemType) (elementTypeToString spec.elemType)
           if kept then pure existing
@@ -167,7 +175,11 @@ rerenderTree doc parent tree = do
     MkFold someFold -> runSomeFold someFold \spec -> do
       -- Process Fold inline to avoid skolem escape from captured variables
       let items = runEnumeration spec.enumerate
-      let newKeys = Set.fromFoldable (map spec.keyFn items)
+      -- The key function is called once for each item, here.
+      let keyed = map (\datum -> { key: spec.keyFn datum, datum }) items
+      -- With duplicate keys the first item of a key is the one drawn.
+      let datumByKey = Map.fromFoldableWith (\_ first -> first) (map (\{ key, datum } -> Tuple key datum) keyed)
+      let newKeys = Map.keys datumByKey
 
       let tagName = elementTypeToTagName spec.elementType
       existingEls <- getChildElementsForFold p tagName spec.name
@@ -183,7 +195,6 @@ rerenderTree doc parent tree = do
 
       let existingKeys = Set.fromFoldable (map _.key existingKeysAndEls)
       let enterKeys = Set.difference newKeys existingKeys
-      let updateKeys = Set.intersection newKeys existingKeys
       let exitKeys = Set.difference existingKeys newKeys
 
       -- Process EXIT
@@ -211,63 +222,46 @@ rerenderTree doc parent tree = do
           else pure Nothing
       ) existingKeysAndEls
 
-      -- Process UPDATE
-      updateTransitions <- traverseWithIndex (\updateIdx { key, element } ->
-        if Set.member key updateKeys
-          then case Array.find (\d -> spec.keyFn d == key) items of
-            Just datum -> do
-              -- Bind updated datum for behaviors that read __data__
-              bindDatum element datum
-              -- Get the template tree for this datum (captures datum in closures)
-              let templateTree = spec.template datum
-              let templateAttrs = case templateTree of
-                    Elem elemSpec -> elemSpec.attrs
-                    _ -> []
-              let templateChildren = case templateTree of
-                    Elem elemSpec -> elemSpec.children
-                    _ -> []
-              -- The kept element gets this render's behaviours, which close
-              -- over this render's datum.
-              case templateTree of
-                Elem elemSpec -> applyBehaviors element elemSpec.behaviors
-                _ -> pure unit
-              case spec.gup of
-                Just gupSpec -> case gupSpec.update of
-                  Just phaseSpec -> do
-                    transitions <- createUpdateTransitions element templateAttrs phaseSpec updateIdx
-                    -- What no transition moves (a colour, an attribute the
-                    -- element did not have, or every attribute when the
-                    -- phase has no transition) is set to its new value now.
-                    setWhatDoesNotMove element transitions templateAttrs
-                    keepOnlyAttributes element (map attrName templateAttrs)
-                    -- Clear and rebuild children for UPDATE
-                    clearChildren element
-                    _ <- traverse (goWithDatum element) templateChildren
-                    pure $ Just { element, attrs: transitions }
-                  Nothing -> do
-                    drawAttrs element templateAttrs
-                    -- Clear and rebuild children for UPDATE
-                    clearChildren element
-                    _ <- traverse (goWithDatum element) templateChildren
-                    pure Nothing
-                Nothing -> do
-                  drawAttrs element templateAttrs
-                  -- Clear and rebuild children for UPDATE
-                  clearChildren element
-                  _ <- traverse (goWithDatum element) templateChildren
-                  pure Nothing
-            Nothing -> pure Nothing
-          else pure Nothing
-      ) existingKeysAndEls
+      -- Process UPDATE. A kept element is given this render's attributes and
+      -- behaviours (which close over this render's datum), and its children
+      -- are reconciled against the template's, exactly as a static
+      -- element's are: a fold among them is joined by key, not rebuilt.
+      let
+        keptWithDatum = Array.mapMaybe
+          (\{ key, element } -> Map.lookup key datumByKey <#> \datum -> { key, element, datum })
+          existingKeysAndEls
+      updateResults <- traverseWithIndex (\updateIdx { element, datum } -> do
+        -- Bind updated datum for behaviors that read __data__
+        bindDatum element datum
+        let item = itemRoot spec.elementType (spec.template datum)
+        applyBehaviors element item.behaviors
+        transitions <- case spec.gup >>= _.update of
+          Just phaseSpec -> do
+            transitions <- createUpdateTransitions element item.attrs phaseSpec updateIdx
+            -- What no transition moves (a colour, an attribute the
+            -- element did not have, or every attribute when the
+            -- phase has no transition) is set to its new value now.
+            setWhatDoesNotMove element transitions item.attrs
+            keepOnlyAttributes element (map attrName item.attrs)
+            -- An element nothing moves on has nothing to tick: an unchanged
+            -- tree drawn again reports no transitions at all.
+            pure $ guard (not (Array.null transitions)) $> { element, attrs: transitions }
+          Nothing -> do
+            drawAttrs element item.attrs
+            pure Nothing
+        children <- processChildren element item.children
+        pure { transitions, children }
+      ) keptWithDatum
 
       -- Process ENTER
-      let enterItems = Array.filter (\d -> Set.member (spec.keyFn d) enterKeys) items
-      enterResults <- traverseWithIndex (renderEnteringItem p spec.name spec.keyFn spec.template spec.gup) enterItems
+      let entering = Array.filter (\{ key } -> Set.member key enterKeys) keyed
+      enterResults <- traverseWithIndex
+        (\enterIdx { key, datum } -> renderEnteringItem p spec.name spec.elementType key (spec.template datum) spec.gup enterIdx datum)
+        entering
 
-      let updateKeysAndEls = Array.filter (\{ key } -> Set.member key updateKeys) existingKeysAndEls
-      let updateElements = map _.element updateKeysAndEls
+      let updateElements = map _.element keptWithDatum
       let enterElements = map _.element enterResults
-      let childMaps = Array.foldl Map.union Map.empty (map _.childSelections enterResults)
+      let childResults = Array.foldl combineResults emptyResult (map _.children updateResults <> map _.children enterResults)
 
       -- ORDER: the kept and the entering elements, in the order of the data.
       -- Entering elements were appended to the parent; without this step the
@@ -275,10 +269,10 @@ rerenderTree doc parent tree = do
       -- history of the data rather than on the data. D3's `selection.join`
       -- ends with `.order()` for the same reason.
       let elementByKey = Map.fromFoldable
-            ( map (\{ key, element } -> Tuple key element) updateKeysAndEls
-                <> Array.zipWith (\d r -> Tuple (spec.keyFn d) r.element) enterItems enterResults
+            ( map (\{ key, element } -> Tuple key element) keptWithDatum
+                <> Array.zipWith (\{ key } r -> Tuple key r.element) entering enterResults
             )
-      let inDataOrder = Array.mapMaybe (\d -> Map.lookup (spec.keyFn d) elementByKey) items
+      let inDataOrder = Array.mapMaybe (\{ key } -> Map.lookup key elementByKey) keyed
       placeInDataOrder p inDataOrder anchor
 
       -- Count the positions this fold occupies in its parent: updated, entered,
@@ -292,14 +286,15 @@ rerenderTree doc parent tree = do
       let selected =
             if Array.length inDataOrder == liveElements then inDataOrder
             else updateElements <> enterElements
-      let selections = Map.insert spec.name selected childMaps
 
+      -- The transitions of the folds inside this fold's items travel with
+      -- its own, whether the item entered or was kept.
       pure
         { result:
-          { selections
-          , entering: [Array.catMaybes (map _.transitions enterResults)] <> Array.concatMap _.nested enterResults
-          , updating: [Array.catMaybes updateTransitions]
-          , exiting: [Array.catMaybes exitTransitions]
+          { selections: Map.insert spec.name selected childResults.selections
+          , entering: [Array.catMaybes (map _.transitions enterResults)] <> childResults.entering
+          , updating: [Array.catMaybes (map _.transitions updateResults)] <> childResults.updating
+          , exiting: [Array.catMaybes exitTransitions] <> childResults.exiting
           }
         , elementsCreated: totalElements
         }
@@ -312,93 +307,64 @@ rerenderTree doc parent tree = do
     , exiting: a.exiting <> b.exiting
     }
 
-  -- Render an entering item
+  -- The element a fold item is drawn as. A template whose root is one
+  -- element gives that element. One whose root is a fold (or nothing) is
+  -- drawn inside an element of the kind the fold declares, so that the item
+  -- is still one element with one key.
+  itemRoot :: ElementType -> Tree -> ElemSpec
+  itemRoot declared = case _ of
+    Elem spec -> spec
+    other -> { elemType: declared, attrs: [], behaviors: [], children: [ other ] }
+
+  -- Create a fold's entering item: its element, its key and its enter phase.
+  -- Its children are drawn by `processChildren`, as every element's are.
   renderEnteringItem
     :: forall a
      . Element
     -> String
-    -> (a -> String)
-    -> (a -> Tree)
+    -> ElementType
+    -> String
+    -> Tree
     -> Maybe (GUPSpec a)
     -> Int
     -> a
-    -> Effect { element :: Element, childSelections :: SelectionMap, transitions :: Maybe ElementTransitions, nested :: Array (Array ElementTransitions) }
-  renderEnteringItem p foldName keyFn template gupSpec idx datum = do
-    let itemTree = template datum  -- Template captures datum in closures
-    let key = keyFn datum
-    case itemTree of
-      Elem spec -> do
-        el <- createElementWithNS spec.elemType doc
-        appendTo p el
-        setKey el key
-        setFoldName el foldName
-        bindDatum el datum  -- Bind datum for behaviors that read __data__
-        drawAttrs el spec.attrs
+    -> Effect { element :: Element, transitions :: Maybe ElementTransitions, children :: InterpResult }
+  renderEnteringItem p foldName declared key itemTree gupSpec idx datum = do
+    let spec = itemRoot declared itemTree
+    el <- createElementWithNS spec.elemType doc
+    appendTo p el
+    setKey el key
+    setFoldName el foldName
+    setFoldKind el (elementTypeToTagName declared)
+    bindDatum el datum  -- Bind datum for behaviors that read __data__
+    drawAttrs el spec.attrs
 
-        transitions <- case gupSpec of
-          Just gs -> case gs.enter of
-            Just phaseSpec -> do
-              ts <- createEnterTransitions el spec.attrs phaseSpec idx
-              -- An attribute the enter phase names and the template does
-              -- not is the enter phase's alone: it holds while the enter's
-              -- transitions run and is gone when they end. With nothing to
-              -- run (no transition, or none that moves) it is never set.
-              let templateNames = map attrName spec.attrs
-              let enterOnly = Array.filter (\attr -> not (Array.elem (attrName attr) templateNames)) phaseSpec.attrs
-              let lasting = Array.filter (\attr -> Array.elem (attrName attr) templateNames) phaseSpec.attrs
-              let held = if Array.null ts then [] else enterOnly
-              applyAttrs el (lasting <> held)  -- Apply enter phase (starting state)
-              -- A starting value that no transition moves on from (a
-              -- colour, or any value when the phase has no transition) is
-              -- put back to the template's value, or the element would stay
-              -- at its starting state for good.
-              let started = map attrName lasting
-              setWhatDoesNotMove el ts (Array.filter (\attr -> Array.elem (attrName attr) started) spec.attrs)
-              noteAttributes el (map attrName held)
-              holdUntilEnterEnds el (map attrName held)
-              pure $ Just { element: el, attrs: ts }
-            Nothing -> pure Nothing
-          Nothing -> pure Nothing
+    transitions <- case gupSpec >>= _.enter of
+      Just phaseSpec -> do
+        ts <- createEnterTransitions el spec.attrs phaseSpec idx
+        -- An attribute the enter phase names and the template does
+        -- not is the enter phase's alone: it holds while the enter's
+        -- transitions run and is gone when they end. With nothing to
+        -- run (no transition, or none that moves) it is never set.
+        let templateNames = map attrName spec.attrs
+        let enterOnly = Array.filter (\attr -> not (Array.elem (attrName attr) templateNames)) phaseSpec.attrs
+        let lasting = Array.filter (\attr -> Array.elem (attrName attr) templateNames) phaseSpec.attrs
+        let held = if Array.null ts then [] else enterOnly
+        applyAttrs el (lasting <> held)  -- Apply enter phase (starting state)
+        -- A starting value that no transition moves on from (a
+        -- colour, or any value when the phase has no transition) is
+        -- put back to the template's value, or the element would stay
+        -- at its starting state for good.
+        let started = map attrName lasting
+        setWhatDoesNotMove el ts (Array.filter (\attr -> Array.elem (attrName attr) started) spec.attrs)
+        noteAttributes el (map attrName held)
+        holdUntilEnterEnds el (map attrName held)
+        pure $ Just { element: el, attrs: ts }
+      Nothing -> pure Nothing
 
-        applyBehaviors el spec.behaviors
-        childMaps <- traverse (goWithDatum el) spec.children
-        pure
-          { element: el
-          , childSelections: Array.foldl Map.union Map.empty (map _.selections childMaps)
-          , transitions
-          -- The enter transitions of joins inside this element. They were
-          -- dropped here, so a join with an enter phase nested in an element
-          -- that is itself entering (a keyed group per item, say) never
-          -- animated: its elements sat at the enter phase's starting attrs.
-          , nested: Array.concatMap _.entering childMaps
-          }
-
-      _ -> do
-        el <- createElementWithNS Group doc
-        pure { element: el, childSelections: Map.empty, transitions: Nothing, nested: [] }
-
-  -- Process child tree (datum already captured in closures)
-  goWithDatum :: Element -> Tree -> Effect InterpResult
-  goWithDatum p = case _ of
-    Empty -> pure emptyResult
-    Elem spec -> do
-      el <- createElementWithNS spec.elemType doc
-      appendTo p el
-      drawAttrs el spec.attrs
-      applyBehaviors el spec.behaviors
-      childResults <- traverse (goWithDatum el) spec.children
-      pure $ Array.foldl combineResults emptyResult childResults
-    MkFold someFold -> runSomeFold someFold \foldSpec -> do
-      let items = runEnumeration foldSpec.enumerate
-      results <- traverseWithIndex (renderEnteringItem p foldSpec.name foldSpec.keyFn foldSpec.template foldSpec.gup) items
-      let elements = map _.element results
-      let childMaps = Array.foldl Map.union Map.empty (map _.childSelections results)
-      pure
-        { selections: Map.insert foldSpec.name elements childMaps
-        , entering: [Array.catMaybes (map _.transitions results)] <> Array.concatMap _.nested results
-        , updating: []
-        , exiting: []
-        }
+    applyBehaviors el spec.behaviors
+    children <- processChildren el spec.children
+    pure { element: el, transitions, children }
 
   -- ==========================================================================
   -- Attribute Application (Thunked)
@@ -641,10 +607,6 @@ appendTo p child = do
   _ <- Node.appendChild (Element.toNode child) (Element.toNode p)
   pure unit
 
--- | Remove all children from an element (for UPDATE reconciliation)
-clearChildren :: Element -> Effect Unit
-clearChildren el = removeChildrenFrom el 0
-
 -- | Remove an element's children from this position on. `foreachE`, not
 -- | `traverse_`: an `Effect` traversal of an array nests a bind per
 -- | element, which overflows the stack in the tens of thousands.
@@ -659,6 +621,14 @@ foreign import getAttribute :: Element -> String -> Effect String
 foreign import setKey :: Element -> String -> Effect Unit
 foreign import getKey :: Element -> Effect String
 foreign import setFoldName :: Element -> String -> Effect Unit
+
+-- | Record the kind of element the item's fold declares (a tag name). A
+-- | fold finds its items by its name and this, whatever element the
+-- | template's root turned out to be.
+foreign import setFoldKind :: Element -> String -> Effect Unit
+
+-- | The child element at a position, without copying the list of children.
+foreign import childElementAt :: Element -> Int -> Effect (Nullable Element)
 foreign import getChildElements :: Element -> Effect (Array Element)
 foreign import getChildElementsForFold :: Element -> String -> String -> Effect (Array Element)
 foreign import removeElement :: Element -> Effect Unit

@@ -118,6 +118,22 @@ try {
     [entering(['opacity=0.5', 'r=4.0']), entering(['r=4.0'])]);
   expect('an enter-only attribute, redrawn mid-enter without it', await run('enterOnlyAttributeThenRedrawn'),
     [entering(['r=4.0']), entering(['r=4.0'])]);
+  // Hylograph 2.0, phase 1: a fold inside a fold's item is joined, not rebuilt.
+  expect('a fold inside a fold item, redrawn with a removed, b kept, c added', await run('nestedJoin'), {
+    atOnce: { groupKept: true, staticChildKept: true, keptIsTheSameNode: true, keptRadius: '4.0', removedStillExiting: true, addedStartsAt: '0.0', order: ['a', 'b', 'c'] },
+    halfWay: { removed: '2.0', added: '2.0' },
+    atTheEnd: ['b r=4.0', 'c r=4.0'],
+    removedGone: true,
+  });
+  expect('an element inside a kept fold item, drawn 2x: the click sees', await run('nestedHandlerSees', 2), { seen: ['second'], sameNode: true });
+  expect('an element inside a kept fold item, drawn 10x: the click sees', await run('nestedHandlerSees', 10), { seen: ['second'], sameNode: true });
+  expect('an unchanged tree of nested folds drawn again: DOM mutations', await run('unchangedTreeWrites'), { atRender: [], afterTicks: 0, moving: false });
+  expect('a fold of 10,000 items updated: key function calls per item', await run('keyCallsPerItemOnUpdate', 10000), { perItem: 1, drawn: 10000 });
+  expect('a template whose root is a fold, and one whose root is two trees appended', await run('templateRootIsNotAnElement'), {
+    first: ['r1-x', 'r1-y', 'r2-z', 'p-left', 'p-right'],
+    second: ['r1-y', 'r1-w', 'p-left', 'p-right'],
+    keptIsTheSameNode: true,
+  });
   if (errors.length) { console.log(`FAIL the page threw: ${errors.join(' | ')}`); failed++; }
 } finally {
   await browser.close();

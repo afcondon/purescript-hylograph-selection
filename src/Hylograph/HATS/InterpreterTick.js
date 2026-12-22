@@ -16,16 +16,18 @@ export const selectElement = selector => doc => () => {
   return doc.querySelector(selector);
 };
 
-// Set attribute on element (handles SVG namespaced attrs and textContent)
+// Set attribute on element (handles SVG namespaced attrs and textContent).
+// A value the element already has is not written again, so drawing an
+// unchanged tree makes no DOM mutation.
 export const setAttribute = el => name => value => () => {
   if (name === 'textContent') {
-    el.textContent = value;
+    if (el.textContent !== value) el.textContent = value;
   } else if (name.startsWith('xlink:')) {
-    el.setAttributeNS('http://www.w3.org/1999/xlink', name, value);
+    if (el.getAttributeNS('http://www.w3.org/1999/xlink', name.slice(6)) !== value) el.setAttributeNS('http://www.w3.org/1999/xlink', name, value);
   } else if (name.startsWith('xml:')) {
-    el.setAttributeNS('http://www.w3.org/XML/1998/namespace', name, value);
+    if (el.getAttributeNS('http://www.w3.org/XML/1998/namespace', name.slice(4)) !== value) el.setAttributeNS('http://www.w3.org/XML/1998/namespace', name, value);
   } else {
-    el.setAttribute(name, value);
+    if (el.getAttribute(name) !== value) el.setAttribute(name, value);
     // A form control's `value` attribute is only where it STARTS: once the
     // user has touched it the attribute no longer moves it. The tree says
     // where the control should be, so set the live value as well.
@@ -56,6 +58,15 @@ export const setFoldName = el => foldName => () => {
   el.setAttribute('data-hats-fold', foldName);
 };
 
+// The kind of element the item's fold declares. A property, not an attribute:
+// it is the interpreter's own note, and the element's real tag may differ
+// (a template whose root is another kind of element, or a fold).
+export const setFoldKind = el => kind => () => {
+  el.__hatsFoldKind = kind;
+};
+
+export const childElementAt = parent => index => () => parent.children[index] || null;
+
 // Get key from element
 export const getKey = el => () => {
   return el.getAttribute('data-hats-key') || '';
@@ -84,14 +95,15 @@ export const getChildElementsByTagName = parent => tagName => () => {
   return children.filter(el => el.tagName.toLowerCase() === tagName);
 };
 
-// Get direct child elements filtered by tag name AND fold name
-// This ensures sibling Folds with the same element type don't interfere
+// A fold's items among a parent's children: those carrying the fold's name
+// and the kind of element the fold declares. Sibling folds of one name and
+// different kinds do not see each other's items.
 export const getChildElementsForFold = parent => tagName => foldName => () => {
-  const children = Array.from(parent.children);
-  return children.filter(el =>
-    el.tagName.toLowerCase() === tagName &&
-    el.getAttribute('data-hats-fold') === foldName
-  );
+  const found = [];
+  for (const el of parent.children) {
+    if (el.getAttribute('data-hats-fold') === foldName && (el.__hatsFoldKind || el.tagName.toLowerCase()) === tagName) found.push(el);
+  }
+  return found;
 };
 
 // The node a fold's elements must stay in front of: whatever follows the fold's
@@ -268,12 +280,15 @@ function addHandler(el, event, handler) {
 export const beginBehaviors = el => () => {
   const handlers = el.__hatsHandlers;
   if (handlers) for (const event in handlers) handlers[event] = [];
-  if (el.__hatsCursor) { el.style.cursor = ''; el.__hatsCursor = false; }
+  // The cursor is taken away in endBehaviors, if this tree does not ask for
+  // it again: clearing and setting it here would write the style twice.
+  if (el.__hatsCursor) el.__hatsCursor = 'stale';
   if (el.__hatsHighlight) el.__hatsHighlight.stale = true;
   if (el.__hatsInteraction) el.__hatsInteraction.stale = true;
 };
 
 export const endBehaviors = el => () => {
+  if (el.__hatsCursor === 'stale') { el.style.cursor = ''; el.__hatsCursor = false; }
   const highlight = el.__hatsHighlight;
   if (highlight && highlight.stale) {
     removeEntry(getHatsHighlightGroup(highlight.group), highlight);
@@ -302,7 +317,7 @@ export const attachOnce = el => kind => attach => () => {
 };
 
 function pointerCursor(el) {
-  el.style.cursor = 'pointer';
+  if (el.style.cursor !== 'pointer') el.style.cursor = 'pointer';
   el.__hatsCursor = true;
 }
 

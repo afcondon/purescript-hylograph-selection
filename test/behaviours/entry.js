@@ -451,4 +451,110 @@ window.scenarios = {
     tickToTheEnd(entered);
     return [atRedraw, drawn()];
   },
+
+  // ---- Hylograph 2.0, phase 1: one walker, a recursive join ----------------
+
+  // A fold inside another fold's item. The inner fold is redrawn with one
+  // key removed (a), one kept (b) and one added (c).
+  nestedJoin() {
+    fresh();
+    const gup = {
+      enter: phase([HATS.staticNum('r')(0)], 100),
+      update: phase([], 100),
+      exit: phase([HATS.staticNum('r')(0)], 100),
+    };
+    const tree = (inner) => svg([
+      HATS.forEach('groups')(Element.Group.value)([{ key: 'g', inner }])((d) => d.key)((d) =>
+        HATS.elem(Element.Group.value)([])([
+          HATS.elem(Text)([HATS.staticStr('id')('label')])([]),
+          HATS.forEachWithGUP('dots')(Circle)(d.inner)((k) => k)((k) =>
+            HATS.elem(Circle)([HATS.staticStr('id')(k), HATS.staticNum('r')(4)])([]))(gup),
+        ])),
+    ]);
+    tickToTheEnd(render(tree(['a', 'b'])));
+    const before = { group: document.querySelector('g'), label: document.getElementById('label'), a: document.getElementById('a'), b: document.getElementById('b') };
+    const result = render(tree(['b', 'c']));
+    const atOnce = {
+      groupKept: before.group === document.querySelector('g'),
+      staticChildKept: before.label === document.getElementById('label'),
+      keptIsTheSameNode: before.b === document.getElementById('b'),
+      keptRadius: before.b.getAttribute('r'),
+      removedStillExiting: before.a.isConnected,
+      addedStartsAt: document.getElementById('c').getAttribute('r'),
+      order: Array.from(document.querySelectorAll('circle')).map((el) => el.id),
+    };
+    tickOnce(result, 50);
+    const halfWay = { removed: before.a.getAttribute('r'), added: document.getElementById('c').getAttribute('r') };
+    tickToTheEnd(result);
+    return { atOnce, halfWay, atTheEnd: Array.from(document.querySelectorAll('circle')).map((el) => `${el.id} r=${el.getAttribute('r')}`), removedGone: !before.a.isConnected };
+  },
+
+  // The handler on an element inside a kept fold item, drawn `renders` times.
+  nestedHandlerSees(renders) {
+    fresh();
+    const seen = [];
+    const tree = (label) => div('outer', [
+      HATS.forEach('items')(Div)([{ key: 'a', label }])((d) => d.key)((d) =>
+        div('item', [HATS.withBehaviors([HATS.onClick(() => { seen.push(d.label); })])(div('button'))])),
+    ]);
+    for (let i = 1; i < renders; i++) render(tree('first'));
+    const before = document.getElementById('button');
+    render(tree('second'));
+    click('button');
+    return { seen, sameNode: before === document.getElementById('button') };
+  },
+
+  // DOM mutations made by drawing the same tree of nested folds again.
+  unchangedTreeWrites() {
+    fresh();
+    const gup = { enter: phase([HATS.staticNum('r')(0)], 100), update: phase([], 100), exit: phase([HATS.staticNum('r')(0)], 100) };
+    const tree = () => svg([
+      HATS.elem(Text)([HATS.staticStr('textContent')('title'), HATS.staticStr('xlink:href')('#x')])([]),
+      HATS.forEach('groups')(Element.Group.value)(['g1', 'g2'])((k) => k)((g) =>
+        HATS.elem(Element.Group.value)([HATS.staticStr('class')('group')])([
+          HATS.withBehaviors([HATS.onClick(() => {})])(HATS.elem(Text)([HATS.staticStr('textContent')(g)])([])),
+          HATS.forEachWithGUP('dots')(Circle)(['a', 'b', 'c'])((k) => k)((k) =>
+            HATS.elem(Circle)([HATS.staticNum('r')(4), HATS.staticStr('fill')('red')])([]))(gup),
+        ])),
+    ]);
+    tickToTheEnd(render(tree()));
+    const observer = new MutationObserver(() => {});
+    observer.observe(document.getElementById('root'), { subtree: true, childList: true, attributes: true, characterData: true });
+    const result = render(tree());
+    const atRender = observer.takeRecords().map((r) => `${r.type} ${r.target.nodeName} ${r.attributeName || ''}`);
+    tickToTheEnd(result);
+    const afterTicks = observer.takeRecords().length;
+    observer.disconnect();
+    return { atRender, afterTicks, moving: result.transitions instanceof Maybe.Just };
+  },
+
+  // Calls of the key function per item when a fold of `count` items is updated.
+  keyCallsPerItemOnUpdate(count) {
+    fresh();
+    let calls = 0;
+    const items = Array.from({ length: count }, (_, i) => `k${i}`);
+    const tree = () => svg([HATS.forEach('dots')(Circle)(items)((k) => { calls++; return k; })(() => HATS.elem(Circle)([HATS.staticNum('r')(1)])([]))]);
+    render(tree());
+    calls = 0;
+    render(tree());
+    return { perItem: calls / count, drawn: document.querySelectorAll('circle').length };
+  },
+
+  // A template whose root is not one element: a fold, and two trees appended.
+  templateRootIsNotAnElement() {
+    fresh();
+    const Group = Element.Group.value;
+    const dot = (id) => HATS.elem(Circle)([HATS.staticStr('id')(id)])([]);
+    const tree = (rows) => svg([
+      HATS.forEach('rows')(Group)(rows)((row) => row.key)((row) =>
+        HATS.forEach('cells')(Circle)(row.cells)((c) => c)((c) => dot(`${row.key}-${c}`))),
+      HATS.forEach('pairs')(Circle)(['p'])((k) => k)((k) => HATS.semigroupTree.append(dot(`${k}-left`))(dot(`${k}-right`))),
+    ]);
+    const ids = () => Array.from(document.querySelectorAll('circle[id]')).map((el) => el.id);
+    render(tree([{ key: 'r1', cells: ['x', 'y'] }, { key: 'r2', cells: ['z'] }]));
+    const first = ids();
+    const kept = document.getElementById('r1-y');
+    render(tree([{ key: 'r1', cells: ['y', 'w'] }]));
+    return { first, second: ids(), keptIsTheSameNode: kept === document.getElementById('r1-y') };
+  },
 };
