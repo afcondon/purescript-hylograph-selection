@@ -316,3 +316,211 @@ export function attachSimulationDragNestedById_(element) {
     return element;
   };
 }
+
+// =============================================================================
+// Simulation drag with the reheat given directly (no registry)
+// =============================================================================
+
+/**
+ * Attach simulation-aware drag using Pointer Events
+ *
+ * When drag starts, reheats the simulation.
+ * During drag, updates node's fx/fy to follow pointer.
+ * On end, releases fx/fy.
+ *
+ * @param {Element} element - DOM element (an item of a fold whose datum is the simulation node)
+ * @param {Function} reheatFn - Effect Unit function to reheat simulation
+ * @returns {Effect (Effect Unit)} - Returns cleanup function
+ */
+export function attachSimulationPointerDrag_(element) {
+  return reheatFn => () => {
+    let isDragging = false;
+
+    function handlePointerDown(event) {
+      if (event.button !== 0) return;
+
+      isDragging = true;
+      element.setPointerCapture(event.pointerId);
+      event.preventDefault();
+
+      const node = datumOf(element);
+      if (!node) {
+        console.warn('[PointerDrag] No datum on element');
+        return;
+      }
+
+      // Reheat simulation
+      reheatFn();
+
+      // Pin node at current position
+      node.fx = node.x;
+      node.fy = node.y;
+
+      element.style.cursor = 'grabbing';
+    }
+
+    function handlePointerMove(event) {
+      if (!isDragging) return;
+
+      const node = datumOf(element);
+      if (!node) return;
+
+      // Update fixed position to follow pointer
+      // We need to convert client coords to simulation space
+      // Using the element's parent group CTM includes any zoom transform
+      const svg = element.ownerSVGElement;
+      if (svg) {
+        const pt = svg.createSVGPoint();
+        pt.x = event.clientX;
+        pt.y = event.clientY;
+
+        // Get CTM from the element's parent (the group inside zoom transform)
+        // This accounts for both SVG viewBox AND any zoom/pan transform
+        const parentGroup = element.parentElement;
+        const ctm = parentGroup?.getScreenCTM?.() || svg.getScreenCTM();
+        if (ctm) {
+          const svgPt = pt.matrixTransform(ctm.inverse());
+          node.fx = svgPt.x;
+          node.fy = svgPt.y;
+        }
+      } else {
+        // Fallback for non-SVG contexts
+        node.fx = event.clientX;
+        node.fy = event.clientY;
+      }
+    }
+
+    function handlePointerUp(event) {
+      if (!isDragging) return;
+
+      isDragging = false;
+      element.releasePointerCapture(event.pointerId);
+
+      const node = datumOf(element);
+      if (node) {
+        // Release pin
+        node.fx = null;
+        node.fy = null;
+      }
+
+      element.style.cursor = 'grab';
+    }
+
+    function handleDragStart(event) {
+      event.preventDefault();
+    }
+
+    element.addEventListener('pointerdown', handlePointerDown);
+    element.addEventListener('pointermove', handlePointerMove);
+    element.addEventListener('pointerup', handlePointerUp);
+    element.addEventListener('pointercancel', handlePointerUp);
+    element.addEventListener('dragstart', handleDragStart);
+
+    element.style.cursor = 'grab';
+    element.style.touchAction = 'none';
+
+    return () => {
+      element.removeEventListener('pointerdown', handlePointerDown);
+      element.removeEventListener('pointermove', handlePointerMove);
+      element.removeEventListener('pointerup', handlePointerUp);
+      element.removeEventListener('pointercancel', handlePointerUp);
+      element.removeEventListener('dragstart', handleDragStart);
+      element.style.cursor = '';
+      element.style.touchAction = '';
+    };
+  };
+}
+
+/**
+ * Attach simulation-aware drag for nested datum structure
+ * Like attachSimulationPointerDrag_ but accesses datum.node for fx/fy
+ */
+export function attachSimulationPointerDragNested_(element) {
+  return reheatFn => () => {
+    let isDragging = false;
+
+    function handlePointerDown(event) {
+      if (event.button !== 0) return;
+
+      isDragging = true;
+      element.setPointerCapture(event.pointerId);
+      event.preventDefault();
+
+      const datum = datumOf(element);
+      const node = datum?.node;
+      if (!node) {
+        console.warn('[PointerDragNested] No datum.node on element');
+        return;
+      }
+
+      reheatFn();
+      node.fx = node.x;
+      node.fy = node.y;
+      element.style.cursor = 'grabbing';
+    }
+
+    function handlePointerMove(event) {
+      if (!isDragging) return;
+
+      const datum = datumOf(element);
+      const node = datum?.node;
+      if (!node) return;
+
+      const svg = element.ownerSVGElement;
+      if (svg) {
+        const pt = svg.createSVGPoint();
+        pt.x = event.clientX;
+        pt.y = event.clientY;
+        // Get CTM from parent group to account for zoom transform
+        const parentGroup = element.parentElement;
+        const ctm = parentGroup?.getScreenCTM?.() || svg.getScreenCTM();
+        if (ctm) {
+          const svgPt = pt.matrixTransform(ctm.inverse());
+          node.fx = svgPt.x;
+          node.fy = svgPt.y;
+        }
+      } else {
+        node.fx = event.clientX;
+        node.fy = event.clientY;
+      }
+    }
+
+    function handlePointerUp(event) {
+      if (!isDragging) return;
+
+      isDragging = false;
+      element.releasePointerCapture(event.pointerId);
+
+      const datum = datumOf(element);
+      const node = datum?.node;
+      if (node) {
+        node.fx = null;
+        node.fy = null;
+      }
+      element.style.cursor = 'grab';
+    }
+
+    function handleDragStart(event) {
+      event.preventDefault();
+    }
+
+    element.addEventListener('pointerdown', handlePointerDown);
+    element.addEventListener('pointermove', handlePointerMove);
+    element.addEventListener('pointerup', handlePointerUp);
+    element.addEventListener('pointercancel', handlePointerUp);
+    element.addEventListener('dragstart', handleDragStart);
+
+    element.style.cursor = 'grab';
+    element.style.touchAction = 'none';
+
+    return () => {
+      element.removeEventListener('pointerdown', handlePointerDown);
+      element.removeEventListener('pointermove', handlePointerMove);
+      element.removeEventListener('pointerup', handlePointerUp);
+      element.removeEventListener('pointercancel', handlePointerUp);
+      element.removeEventListener('dragstart', handleDragStart);
+      element.style.cursor = '';
+      element.style.touchAction = '';
+    };
+  };
+}
