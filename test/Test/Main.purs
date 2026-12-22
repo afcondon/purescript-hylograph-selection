@@ -15,6 +15,7 @@ import Test.Expr.TreeExample as TreeExample
 import Test.Expr.UpdatePatternExample as UpdatePatternExample
 import Test.Scale.ScaleSpec as ScaleSpec
 import Test.HATS.MeasureSpec as MeasureSpec
+import Test.HATS.InterpreterGolden as InterpreterGolden
 import Test.Scale.LinearGolden as LinearGolden
 import Test.Scale.PowGolden as PowGolden
 import Test.Scale.LogGolden as LogGolden
@@ -38,6 +39,9 @@ main = do
 
   log "\n=== HATS Measure Tests ==="
   MeasureSpec.runTests
+
+  log "\n=== HATS interpreter goldens (English, Mermaid) ==="
+  InterpreterGolden.runTests
 
   log "\n=== Linear Golden Tests (D3 compatibility) ==="
   LinearGolden.runTests

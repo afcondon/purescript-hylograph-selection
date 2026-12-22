@@ -103,7 +103,8 @@
         "test": {
           "dependencies": [
             "assert",
-            "console"
+            "console",
+            "exceptions"
           ]
         }
       },

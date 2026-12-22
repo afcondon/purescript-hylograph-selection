@@ -1,0 +1,32 @@
+[
+  {
+    "name": "static",
+    "english": "Create a SVG container with attributes:\n  Set viewBox to \"0 0 100 100\"\nThen add 2 child element(s):\n  Create a group with attributes:\n    Set class to \"plot\"\n  Then add 2 child element(s):\n    Create a rectangle with attributes:\n      Set width to \"100.0\"\n      Set height to \"50.0\"\n    Create a text with attributes:\n      Set textContent to \"hello\"\n  (Empty - nothing to render)\n",
+    "mermaid": "%%{init: {'theme':'base', 'themeVariables': {'fontFamily':'monospace'}, 'look':'handDrawn', 'flowchart':{'curve':'basis'}}}%%\ngraph TD\n    n0[\"svg + [viewBox]\"]:::elementNode\n    n1[\"g + [class]\"]:::elementNode\n    n0 --> n1\n    n2[\"rect + [width, height]\"]:::elementNode\n    n1 --> n2\n    n3[\"text + [textContent]\"]:::elementNode\n    n1 --> n3\n    n4[\"(empty)\"]:::emptyNode\n    n0 --> n4\n\n    %% Style definitions\n    classDef elementNode fill:#e6f598,stroke:#abdda4,stroke-width:2px\n    classDef foldNode fill:#f46d43,stroke:#d53e4f,stroke-width:2px\n    classDef templateNode fill:#abdda4,stroke:#66c2a5,stroke-width:2px\n    classDef emptyNode fill:#eeeeee,stroke:#999999,stroke-width:1px\n"
+  },
+  {
+    "name": "scatter",
+    "english": "Create a SVG containerThen add 1 child element(s):\n  Fold \"points\" over 3 items from array → siblings at same level\n    (Template function defined for creating elements from data)\n",
+    "mermaid": "%%{init: {'theme':'base', 'themeVariables': {'fontFamily':'monospace'}, 'look':'handDrawn', 'flowchart':{'curve':'basis'}}}%%\ngraph TD\n    n0[\"svg\"]:::elementNode\n    n1[\"FOLD 'points' [3 items → siblings]\"]:::foldNode\n    n0 --> n1\n    n2[\"template(datum) →\"]:::templateNode\n    n1 --> n2\n    n3[\"circle + [cx(d), cy(d), r]\"]:::elementNode\n    n2 --> n3\n\n    %% Style definitions\n    classDef elementNode fill:#e6f598,stroke:#abdda4,stroke-width:2px\n    classDef foldNode fill:#f46d43,stroke:#d53e4f,stroke-width:2px\n    classDef templateNode fill:#abdda4,stroke:#66c2a5,stroke-width:2px\n    classDef emptyNode fill:#eeeeee,stroke:#999999,stroke-width:1px\n"
+  },
+  {
+    "name": "scatter with phases",
+    "english": "Create a SVG containerThen add 1 child element(s):\n  Fold \"points\" over 3 items from array → siblings at same level\n    With General Update Pattern:\n      - Enter: elements appear with initial attributes and transition\n      - Update: elements transition to new state\n      - Exit: elements transition out then removed\n    (Template function defined for creating elements from data)\n",
+    "mermaid": "%%{init: {'theme':'base', 'themeVariables': {'fontFamily':'monospace'}, 'look':'handDrawn', 'flowchart':{'curve':'basis'}}}%%\ngraph TD\n    n0[\"svg\"]:::elementNode\n    n1[\"FOLD 'points' [3 items → siblings] {GUP}\"]:::foldNode\n    n0 --> n1\n    n2[\"template(datum) →\"]:::templateNode\n    n1 --> n2\n    n3[\"circle + [cx(d), fill(d)]\"]:::elementNode\n    n2 --> n3\n\n    %% Style definitions\n    classDef elementNode fill:#e6f598,stroke:#abdda4,stroke-width:2px\n    classDef foldNode fill:#f46d43,stroke:#d53e4f,stroke-width:2px\n    classDef templateNode fill:#abdda4,stroke:#66c2a5,stroke-width:2px\n    classDef emptyNode fill:#eeeeee,stroke:#999999,stroke-width:1px\n"
+  },
+  {
+    "name": "nested folds",
+    "english": "Create a divThen add 1 child element(s):\n  Fold \"rows\" over 2 items from array → siblings at same level\n    (Template function defined for creating elements from data)\n",
+    "mermaid": "%%{init: {'theme':'base', 'themeVariables': {'fontFamily':'monospace'}, 'look':'handDrawn', 'flowchart':{'curve':'basis'}}}%%\ngraph TD\n    n0[\"div\"]:::elementNode\n    n1[\"FOLD 'rows' [2 items → siblings]\"]:::foldNode\n    n0 --> n1\n    n2[\"template(datum) →\"]:::templateNode\n    n1 --> n2\n    n3[\"div + [id(d)]\"]:::elementNode\n    n2 --> n3\n    n4[\"span + [textContent(d)]\"]:::elementNode\n    n3 --> n4\n    n5[\"FOLD 'cells' [2 items → siblings]\"]:::foldNode\n    n3 --> n5\n    n6[\"template(datum) →\"]:::templateNode\n    n5 --> n6\n    n7[\"span + [textContent(d)]\"]:::elementNode\n    n6 --> n7\n\n    %% Style definitions\n    classDef elementNode fill:#e6f598,stroke:#abdda4,stroke-width:2px\n    classDef foldNode fill:#f46d43,stroke:#d53e4f,stroke-width:2px\n    classDef templateNode fill:#abdda4,stroke:#66c2a5,stroke-width:2px\n    classDef emptyNode fill:#eeeeee,stroke:#999999,stroke-width:1px\n"
+  },
+  {
+    "name": "a tree, flattened",
+    "english": "Create a SVG containerThen add 1 child element(s):\n  Fold \"nodes\" over tree nodes → siblings at same level\n    (Template function defined for creating elements from data)\n",
+    "mermaid": "%%{init: {'theme':'base', 'themeVariables': {'fontFamily':'monospace'}, 'look':'handDrawn', 'flowchart':{'curve':'basis'}}}%%\ngraph TD\n    n0[\"svg\"]:::elementNode\n    n1[\"FOLD 'nodes' [tree → siblings]\"]:::foldNode\n    n0 --> n1\n    n2[\"template(datum) →\"]:::templateNode\n    n1 --> n2\n    n3[\"circle + [r(d)]\"]:::elementNode\n    n2 --> n3\n\n    %% Style definitions\n    classDef elementNode fill:#e6f598,stroke:#abdda4,stroke-width:2px\n    classDef foldNode fill:#f46d43,stroke:#d53e4f,stroke-width:2px\n    classDef templateNode fill:#abdda4,stroke:#66c2a5,stroke-width:2px\n    classDef emptyNode fill:#eeeeee,stroke:#999999,stroke-width:1px\n"
+  },
+  {
+    "name": "appended",
+    "english": "Create a groupThen add 3 child element(s):\n  Create a rectangle  Create a circle  Fold \"none\" over 0 items from array → siblings at same level\n    (Template function defined for creating elements from data)\n",
+    "mermaid": "%%{init: {'theme':'base', 'themeVariables': {'fontFamily':'monospace'}, 'look':'handDrawn', 'flowchart':{'curve':'basis'}}}%%\ngraph TD\n    n0[\"g\"]:::elementNode\n    n1[\"rect\"]:::elementNode\n    n0 --> n1\n    n2[\"circle\"]:::elementNode\n    n0 --> n2\n    n3[\"FOLD 'none' [0 items → siblings]\"]:::foldNode\n    n0 --> n3\n    n4[\"template(datum) →\"]:::templateNode\n    n3 --> n4\n\n    %% Style definitions\n    classDef elementNode fill:#e6f598,stroke:#abdda4,stroke-width:2px\n    classDef foldNode fill:#f46d43,stroke:#d53e4f,stroke-width:2px\n    classDef templateNode fill:#abdda4,stroke:#66c2a5,stroke-width:2px\n    classDef emptyNode fill:#eeeeee,stroke:#999999,stroke-width:1px\n"
+  }
+]
