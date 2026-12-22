@@ -446,10 +446,27 @@ index e26669c..7a02dd4 100644
 -updatePositions :: GroupId -> (Array Element -> Effect Unit) -> Effect Unit
 -updatePositions gid = updatePositions_ (unwrap gid)
 diff --git a/src/Hylograph/ForceEngine/Simulation.purs b/src/Hylograph/ForceEngine/Simulation.purs
-index 44e54e8..7fd2d6d 100644
+index 44e54e8..a450326 100644
 --- a/src/Hylograph/ForceEngine/Simulation.purs
 +++ b/src/Hylograph/ForceEngine/Simulation.purs
-@@ -723,11 +723,11 @@ updateGridXYAndReinit mXFn mYFn sim = do
+@@ -76,6 +76,7 @@ module Hylograph.ForceEngine.Simulation
+   , updateGridYWithFn
+   , updateGridXYAndReinit
+     -- * Drag Behavior
++  , module ReExportGrip
+   , attachDrag
+   , attachGroupDrag
+   , attachPinningDrag
+@@ -85,6 +86,8 @@ module Hylograph.ForceEngine.Simulation
+ 
+ import Prelude
+ 
++import Hylograph.ForceEngine.Core (Grip, grip) as ReExportGrip
++
+ import Data.Array as Array
+ import Data.Either (Either(..))
+ import Data.Foldable (for_)
+@@ -723,11 +726,11 @@ updateGridXYAndReinit mXFn mYFn sim = do
  -- |
  -- | Example:
  -- | ```purescript
@@ -464,7 +481,7 @@ index 44e54e8..7fd2d6d 100644
    -> Simulation row linkRow
    -> Effect Unit
  attachDrag elements sim =
-@@ -742,11 +742,10 @@ attachDrag elements sim =
+@@ -742,11 +745,10 @@ attachDrag elements sim =
  -- | Example:
  -- | ```purescript
  -- | -- For bubble packs inside a zoom group
@@ -478,7 +495,7 @@ index 44e54e8..7fd2d6d 100644
    -> String  -- ^ Container selector (e.g., "#zoom-group")
    -> Simulation row linkRow
    -> Effect Unit
-@@ -764,11 +763,10 @@ attachGroupDrag elements containerSelector sim =
+@@ -764,11 +766,10 @@ attachGroupDrag elements containerSelector sim =
  -- |
  -- | Example:
  -- | ```purescript

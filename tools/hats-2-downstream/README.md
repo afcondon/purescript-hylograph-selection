@@ -22,10 +22,10 @@ hylograph-components, hylograph-layout-components, sigil-hats and
 hylograph-simulation-halogen 0.6.1 compile against 2.0 unchanged (their
 ranges still need widening).
 
-Not checked here: hylograph-flow-render 0.8.0 and hylograph-flow-tables
-0.1.0 also take hylograph-selection (found by the survey on the MBP,
-`selection-2-coverage.md`). Their sources are not on the machine this was
-written on, so whether they compile against 2.0 is unknown.
+hylograph-flow-render 0.8.0 and hylograph-flow-tables 0.1.0 also take
+hylograph-selection (found by the survey on the MBP). They were not
+checked, by decision (2026-12-22): they are new work, not near a first
+release, and can follow later.
 
 ### hylograph-simulation becomes 3.0.0
 
@@ -48,6 +48,9 @@ The patch (decided 2026-12-22):
   `__data__`; the second patch ports it to `data-hats-key` and `cx`/`cy`.
   Ported, it passes 27 of 27 against 2.0, on both engines.
 
+`Grip` and `grip` are re-exported from `ForceEngine.Simulation` beside
+the drags.
+
 With this, hylograph-selection need not keep `attachSimulationDrag` in
 `Hylograph.HATS.Drag` for the simulation library's sake.
 
@@ -62,6 +65,16 @@ ten views, wheel zoom and drag-pan in the namespace tree) and print a
 digest per step. Run against a 0.8.0 build and a 2.0 build of the same
 commit over copies of one database, the outputs are the same line for line
 (160 steps and 30 probes).
+
+## Les Misérables
+
+`lesmis/` is the classic force-directed graph as a new page on 2.0, written
+to test drag, which Minard does not have: HATS `onZoom` for zoom and pan,
+the simulation patch's `attachPinningDrag` for drag and pin, one HATS tree
+rerendered each tick. It is a demo package for the demos workspace (it
+takes hylograph-simulation with the patch above). `lesmis-check.mjs <url>`
+checks zoom, pan, drag, drag while zoomed, pin, unpin and hover with real
+pointer events: 17 of 17.
 
 ## Call sites
 
