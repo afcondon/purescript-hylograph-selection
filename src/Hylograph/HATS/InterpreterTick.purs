@@ -1,10 +1,13 @@
 -- | HATS Tick-Driven Interpreter
 -- |
--- | Renders HATS trees to DOM with tick-driven transitions.
+-- | Draws a HATS tree into the DOM, and draws it again when it changes.
 -- |
--- | This interpreter works with the unparameterized Tree type where:
--- | - Folds are existentially wrapped (SomeFold)
--- | - Attributes and behaviors are thunks that captured their values
+-- | Since Hylograph 2.0 this is a backend, not a walker. A tree is resolved
+-- | to a scene, the scene is compared with the one drawn last (see
+-- | `Hylograph.HATS.Scene`: that comparison is pure, and is the only place
+-- | keys are compared), and this module carries the difference out on
+-- | elements. What was drawn is kept here, per container; nothing is read
+-- | back from the document: not an attribute, a key, a tag or a datum.
 module Hylograph.HATS.InterpreterTick
   ( rerender
   , rerenderInto
@@ -16,38 +19,30 @@ module Hylograph.HATS.InterpreterTick
 
 import Prelude
 
-import Control.Alternative (guard)
 import Data.Array as Array
-import Data.Int (toNumber)
+import Data.Foldable (traverse_)
 import Data.Map (Map)
 import Data.Map as Map
-import Data.Tuple (Tuple(..))
-import Data.Maybe (Maybe(..), fromMaybe)
-import Data.Newtype (unwrap)
-import Data.Set as Set
-import Data.Time.Duration (Milliseconds(..))
-import Data.Foldable (traverse_)
-import Data.Traversable (traverse)
-import Data.TraversableWithIndex (traverseWithIndex)
-import Effect (Effect, foreachE)
-
-import Hylograph.HATS (Tree(..), runSomeFold, Enumeration(..), TraversalOrder(..), Attr, attrName, attrValue, ThunkedBehavior(..), GUPSpec, PhaseSpec)
-import Hylograph.HATS.Measure (spanBetween)
-import Hylograph.HATS.Transitions (HATSTransitions(..), ElementTransitions, AttrTransition, toTickEasing)
-import Hylograph.Behavior.Types (DragConfig(..), ZoomConfig(..), ScaleExtent(..), HighlightClass(..), TooltipTrigger(..))
-import Hylograph.Behavior.Types (HighlightClass(..)) as HC
-import Hylograph.Interaction.Coordinated (InteractionState(..), InteractionTrigger(..), BoundingBox)
-import Hylograph.Interaction.Coordinated (InteractionState(..)) as IS
-import Hylograph.Element.Types (ElementType(..), RenderContext(..), elementContext)
-import Hylograph.Internal.Element.Operations (createElementWithNS, elementTypeToString)
-import Web.DOM.Element (Element)
-import Web.DOM.Element (toNode) as Element
-import Web.DOM.Node (appendChild) as Node
-import Web.DOM.Document (Document)
-import Web.HTML (window)
-import Web.HTML.Window (document)
-import Web.HTML.HTMLDocument as HTMLDocument
+import Data.Maybe (Maybe(..))
 import Data.Nullable (Nullable, toMaybe, toNullable)
+import Data.Tuple (Tuple(..))
+import Effect (Effect)
+import Hylograph.Behavior.Types (DragConfig(..), ZoomConfig(..), ScaleExtent(..), HighlightClass, TooltipTrigger(..))
+import Hylograph.Behavior.Types (HighlightClass(..)) as HC
+import Hylograph.Element.Types (RenderContext(..))
+import Hylograph.HATS (Tree, ThunkedBehavior(..))
+import Hylograph.HATS.Scene (Backend, Datum, Drawn, Move, Phase(..))
+import Hylograph.HATS.Scene as Scene
+import Hylograph.HATS.Stage as Stage
+import Hylograph.HATS.Transitions (HATSTransitions(..), ElementTransitions, toTickEasing)
+import Hylograph.Interaction.Coordinated (InteractionState, InteractionTrigger(..), BoundingBox)
+import Hylograph.Interaction.Coordinated (InteractionState(..)) as IS
+import Hylograph.Internal.Element.Operations (createElementWithNS)
+import Web.DOM.Document (Document)
+import Web.DOM.Element (Element)
+import Web.HTML (window)
+import Web.HTML.HTMLDocument as HTMLDocument
+import Web.HTML.Window (document)
 
 -- | Selection map - named selections for later access
 type SelectionMap = Map String (Array Element)
@@ -58,26 +53,8 @@ type RerenderResult =
   , transitions :: Maybe HATSTransitions
   }
 
--- | Internal result type that accumulates transitions during interpretation
-type InterpResult =
-  { selections :: SelectionMap
-  , entering :: Array (Array ElementTransitions)
-  , updating :: Array (Array ElementTransitions)
-  , exiting :: Array (Array ElementTransitions)
-  }
-
--- | One element of a tree: what `Elem` carries.
-type ElemSpec =
-  { elemType :: ElementType
-  , attrs :: Array Attr
-  , children :: Array Tree
-  , behaviors :: Array ThunkedBehavior
-  }
-
--- | Result of processing a tree node - tracks how many DOM elements were created
-type ProcessResult = { result :: InterpResult, elementsCreated :: Int }
-
--- | Re-render a HATS tree with GUP, returning tick-driven transitions
+-- | Draw a tree into the element a selector names, changing what an
+-- | earlier draw into it left there.
 -- |
 -- | Note: Tree has no type parameter - it composes freely
 rerender :: String -> Tree -> Effect RerenderResult
@@ -102,590 +79,180 @@ rerenderInto selections name tree = do
       Nothing -> pure { selections: Map.empty, transitions: Nothing }
       Just container -> rerenderTree doc container tree
 
--- | The GUP-aware interpreter with tick-driven transitions
+-- | Resolve, diff, apply.
 rerenderTree :: Document -> Element -> Tree -> Effect RerenderResult
-rerenderTree doc parent tree = do
-  { result } <- goWithDomIdx parent 0 tree
-  let allEntering = Array.concat result.entering
-  let allUpdating = Array.concat result.updating
-  let allExiting = Array.concat result.exiting
-  let hasTransitions = not (Array.null allEntering && Array.null allUpdating && Array.null allExiting)
+rerenderTree doc container tree = do
+  moving <- { entering: _, updating: _, exiting: _ } <$> newBag <*> newBag <*> newBag
+  let backend = domBackend doc moving
+  drawn <- Stage.readStage container
+  old <- case toMaybe drawn of
+    -- A container never drawn into holds only what this draw puts there.
+    Nothing -> removeChildElements container $> []
+    Just scenes -> Scene.refresh backend scenes
+  context <- isSvgElement container <#> if _ then SVGContext else HTMLContext
+  let resolved = Scene.resolve context tree
+  traverse_ (warnOnce <<< Scene.describeProblem) resolved.problems
+  now <- Scene.applyPatch backend container old (Scene.diff old resolved.scenes)
+  Stage.writeStage container now
+  moves <- { entering: _, updating: _, exiting: _ } <$> readBag moving.entering <*> readBag moving.updating <*> readBag moving.exiting
   pure
-    { selections: result.selections
-    , transitions: if hasTransitions
-        then Just $ HATSTransitions
-          { entering: allEntering
-          , updating: allUpdating
-          , exiting: allExiting
-          }
-        else Nothing
+    { selections: Scene.selections now
+    , transitions:
+        if Array.null moves.entering && Array.null moves.updating && Array.null moves.exiting then Nothing
+        else Just (HATSTransitions moves)
     }
+
+type Moving =
+  { entering :: Bag ElementTransitions
+  , updating :: Bag ElementTransitions
+  , exiting :: Bag ElementTransitions
+  }
+
+-- | Somewhere to put things one at a time during a draw.
+foreign import data Bag :: Type -> Type
+foreign import newBag :: forall a. Effect (Bag a)
+foreign import putInBag :: forall a. Bag a -> a -> Effect Unit
+foreign import readBag :: forall a. Bag a -> Effect (Array a)
+
+-- | The DOM as a render target. Moves that begin during a draw are
+-- | collected in `moving`, for the caller to tick.
+domBackend :: Document -> Moving -> Backend Element
+domBackend doc moving =
+  { create: \kind -> createElementWithNS kind doc
+  , remove: discardElement
+  , setAttr: Stage.drawAttribute
+  , removeAttr: Stage.undrawAttribute
+  , setBehaviors: applyBehaviors
+  , label: \element { join, key } datum -> labelItem element join key datum
+  , keep: \element datum -> do
+      bindDatum element datum
+      Stage.keepElement element
+  , order: orderChildren
+  , move: beginMoves
+  , current: \element -> Stage.currentOf element <#> \now ->
+      { values: map (\{ name, value } -> Tuple name value) now.values, gone: now.gone }
+  }
   where
-  emptyResult :: InterpResult
-  emptyResult = { selections: Map.empty, entering: [], updating: [], exiting: [] }
-
-  -- Process children tracking cumulative DOM position (not logical index)
-  -- Returns { result, elementsCreated } to track how many DOM elements were made
-  --
-  -- The children are matched to the elements already there by position, so
-  -- a tree with fewer children than the last leaves elements past the end:
-  -- whatever follows the positions this tree occupies is no longer drawn,
-  -- and goes. (A fold's exiting elements that wait for their transition are
-  -- counted among those positions, so they stay until it ends.)
-  processChildren :: Element -> Array Tree -> Effect InterpResult
-  processChildren p children = do
-    reportSharedFoldNames children
-    { result, domIdx } <- Array.foldM processChild { result: emptyResult, domIdx: 0 } children
-    removeChildrenFrom p domIdx
-    pure result
-    where
-    processChild :: { result :: InterpResult, domIdx :: Int } -> Tree -> Effect { result :: InterpResult, domIdx :: Int }
-    processChild { result: acc, domIdx } child = do
-      { result, elementsCreated } <- goWithDomIdx p domIdx child
-      pure { result: combineResults acc result, domIdx: domIdx + elementsCreated }
-
-  -- A fold finds its items among its parent's children by its name, so two
-  -- folds of one name under one parent would take each other's items. That
-  -- is a mistake in the tree; it is reported, once per name, on the console.
-  reportSharedFoldNames :: Array Tree -> Effect Unit
-  reportSharedFoldNames children = do
-    let names = Array.mapMaybe foldName children
-    let shared = Array.nub (Array.difference names (Array.nub names))
-    traverse_ warnSharedFoldName shared
-    where
-    foldName = case _ of
-      MkFold someFold -> Just (runSomeFold someFold _.name)
-      _ -> Nothing
-
-  -- Track DOM position to find existing elements correctly
-  goWithDomIdx :: Element -> Int -> Tree -> Effect ProcessResult
-  goWithDomIdx p domIdx = case _ of
-    Empty -> pure { result: emptyResult, elementsCreated: 0 }
-
-    -- The element at this position is kept only if it is what the tree asks
-    -- for: the same kind of element, and not one of a join's items. Anything
-    -- else is replaced, children and behaviours with it, rather than
-    -- reshaped. A kept element is given this tree's attributes, and loses
-    -- those an earlier tree gave it that this one does not name.
-    Elem spec -> do
-      existingChild <- childElementAt p domIdx
-      el <- case toMaybe existingChild of
-        Just existing -> do
-          kept <- isStaticElementOfKind existing (elementNamespace spec.elemType) (elementTypeToString spec.elemType)
-          if kept then pure existing
-          else do
-            replacement <- createElementWithNS spec.elemType doc
-            replaceElement existing replacement
-            pure replacement
-        Nothing -> do
-          el <- createElementWithNS spec.elemType doc
-          appendTo p el
-          pure el
-      drawAttrs el spec.attrs
-      applyBehaviors el spec.behaviors
-      childResult <- processChildren el spec.children
-      pure { result: childResult, elementsCreated: 1 }
-
-    MkFold someFold -> runSomeFold someFold \spec -> do
-      -- Process Fold inline to avoid skolem escape from captured variables
-      let items = runEnumeration spec.enumerate
-      -- The key function is called once for each item, here.
-      let keyed = map (\datum -> { key: spec.keyFn datum, datum }) items
-      -- With duplicate keys the first item of a key is the one drawn.
-      let datumByKey = Map.fromFoldableWith (\_ first -> first) (map (\{ key, datum } -> Tuple key datum) keyed)
-      let newKeys = Map.keys datumByKey
-
-      existingEls <- getChildElementsForFold p spec.name
-      -- An item is one element. A template whose root is not one (a fold,
-      -- or nothing) is drawn inside a wrapper: a `g` in SVG, a `div` in HTML.
-      wrapper <- isSvgElement p <#> if _ then Group else Div
-      existingKeysAndEls <- traverse (\el -> do
-        k <- getKey el
-        pure { key: k, element: el }
-      ) existingEls
-
-      -- Where this fold's elements belong among their siblings: in front of
-      -- whatever follows the fold's last element. Read before EXIT, which may
-      -- remove that last element.
-      anchor <- foldAnchor p existingEls domIdx
-
-      let existingKeys = Set.fromFoldable (map _.key existingKeysAndEls)
-      let enterKeys = Set.difference newKeys existingKeys
-      let exitKeys = Set.difference existingKeys newKeys
-
-      -- Process EXIT
-      exitTransitions <- traverseWithIndex (\exitIdx { key, element } ->
-        if Set.member key exitKeys
-          then case spec.gup of
-            Just gupSpec -> case gupSpec.exit of
-              Just phaseSpec -> do
-                -- Create transitions FIRST (reads current values as "from")
-                transitions <- createExitTransitions element phaseSpec exitIdx
-                -- What no transition moves (a colour, an attribute the
-                -- element lacks) is set to its exit value now.
-                setWhatDoesNotMove element transitions phaseSpec.attrs
-                -- An exiting element can come back (its key returns before
-                -- the transition ends): the next template then takes away
-                -- what the exit phase gave it.
-                noteAttributes element (map attrName phaseSpec.attrs)
-                pure $ Just { element, attrs: transitions }
-              Nothing -> do
-                removeElement element
-                pure Nothing
-            Nothing -> do
-              removeElement element
-              pure Nothing
-          else pure Nothing
-      ) existingKeysAndEls
-
-      -- Process UPDATE. A kept element is given this render's attributes and
-      -- behaviours (which close over this render's datum), and its children
-      -- are reconciled against the template's, exactly as a static
-      -- element's are: a fold among them is joined by key, not rebuilt.
-      let
-        keptWithDatum = Array.mapMaybe
-          (\{ key, element } -> Map.lookup key datumByKey <#> \datum -> { key, element, datum })
-          existingKeysAndEls
-      updateResults <- traverseWithIndex (\updateIdx { key, element: was, datum } -> do
-        let item = itemRoot wrapper (spec.template datum)
-        -- A kept item whose template now gives another kind of element is
-        -- replaced, as a static element is: nothing of the old one is
-        -- reshaped.
-        sameKind <- isElementOfKind was (elementNamespace item.elemType) (elementTypeToString item.elemType)
-        element <-
-          if sameKind then pure was
-          else do
-            replacement <- createElementWithNS item.elemType doc
-            replaceElement was replacement
-            setKey replacement key
-            setFoldName replacement spec.name
-            pure replacement
-        -- Bind updated datum for behaviors that read __data__
-        bindDatum element datum
-        applyBehaviors element item.behaviors
-        transitions <- case spec.gup >>= _.update of
-          Just phaseSpec -> do
-            transitions <- createUpdateTransitions element item.attrs phaseSpec updateIdx
-            -- What no transition moves (a colour, an attribute the
-            -- element did not have, or every attribute when the
-            -- phase has no transition) is set to its new value now.
-            setWhatDoesNotMove element transitions item.attrs
-            keepOnlyAttributes element (map attrName item.attrs)
-            -- An element nothing moves on has nothing to tick: an unchanged
-            -- tree drawn again reports no transitions at all.
-            pure $ guard (not (Array.null transitions)) $> { element, attrs: transitions }
-          Nothing -> do
-            drawAttrs element item.attrs
-            pure Nothing
-        children <- processChildren element item.children
-        pure { element, transitions, children }
-      ) keptWithDatum
-
-      -- Process ENTER
-      let entering = Array.filter (\{ key } -> Set.member key enterKeys) keyed
-      enterResults <- traverseWithIndex
-        (\enterIdx { key, datum } -> renderEnteringItem p spec.name wrapper key (spec.template datum) spec.gup enterIdx datum)
-        entering
-
-      let updateElements = map _.element updateResults
-      let enterElements = map _.element enterResults
-      let childResults = Array.foldl combineResults emptyResult (map _.children updateResults <> map _.children enterResults)
-
-      -- ORDER: the kept and the entering elements, in the order of the data.
-      -- Entering elements were appended to the parent; without this step the
-      -- document order (which in SVG is the paint order) would depend on the
-      -- history of the data rather than on the data. D3's `selection.join`
-      -- ends with `.order()` for the same reason.
-      let elementByKey = Map.fromFoldable
-            ( Array.zipWith (\{ key } { element } -> Tuple key element) keptWithDatum updateResults
-                <> Array.zipWith (\{ key } r -> Tuple key r.element) entering enterResults
+  beginMoves :: Element -> Phase -> Array Move -> Scene.Attrs -> Effect Unit
+  beginMoves element phase moves held = do
+    begun <- Stage.beginMoves element (phaseNumber phase)
+      (map (\move -> { name: move.name, fromText: move.fromText }) moves)
+      (map (\(Tuple name value) -> { name, value }) held)
+    let
+      transitions =
+        { element
+        , phase: begun.phase
+        , attrs: Array.zipWith
+            ( \move number ->
+                { attrName: move.name
+                , from: move.from
+                , to: move.to
+                , unit: move.unit
+                , elapsed: 0.0
+                , duration: move.duration
+                , delay: move.delay
+                , easing: toTickEasing move.easing
+                , number
+                }
             )
-      let inDataOrder = Array.mapMaybe (\{ key } -> Map.lookup key elementByKey) keyed
-      placeInDataOrder p inDataOrder anchor
-
-      -- Count the positions this fold occupies in its parent: updated, entered,
-      -- and exiting elements that stay in the DOM until their transition ends.
-      let lingering = Array.length (Array.catMaybes exitTransitions)
-      let liveElements = Array.length updateElements + Array.length enterElements
-      let totalElements = liveElements + lingering
-
-      -- With duplicate keys `inDataOrder` names an element twice and misses
-      -- another; fall back to kept-then-entered so no element is dropped.
-      let selected =
-            if Array.length inDataOrder == liveElements then inDataOrder
-            else updateElements <> enterElements
-
-      -- The transitions of the folds inside this fold's items travel with
-      -- its own, whether the item entered or was kept.
-      pure
-        { result:
-          { selections: Map.insert spec.name selected childResults.selections
-          , entering: [Array.catMaybes (map _.transitions enterResults)] <> childResults.entering
-          , updating: [Array.catMaybes (map _.transitions updateResults)] <> childResults.updating
-          , exiting: [Array.catMaybes exitTransitions] <> childResults.exiting
-          }
-        , elementsCreated: totalElements
+            moves
+            begun.numbers
         }
+    case phase of
+      Entering -> putInBag moving.entering transitions
+      Updating -> putInBag moving.updating transitions
+      Exiting -> putInBag moving.exiting transitions
 
-  combineResults :: InterpResult -> InterpResult -> InterpResult
-  combineResults a b =
-    { selections: Map.union a.selections b.selections
-    , entering: a.entering <> b.entering
-    , updating: a.updating <> b.updating
-    , exiting: a.exiting <> b.exiting
-    }
+  phaseNumber = case _ of
+    Entering -> 0
+    Updating -> 1
+    Exiting -> 2
 
-  -- The element a fold item is drawn as. A template whose root is one
-  -- element gives that element. One whose root is a fold (or nothing) is
-  -- drawn inside a wrapper, so that the item is still one element with one
-  -- key.
-  itemRoot :: ElementType -> Tree -> ElemSpec
-  itemRoot wrapper = case _ of
-    Elem spec -> spec
-    other -> { elemType: wrapper, attrs: [], behaviors: [], children: [ other ] }
+-- ==========================================================================
+-- Behavior Application (Thunked)
+-- ==========================================================================
 
-  -- Create a fold's entering item: its element, its key and its enter phase.
-  -- Its children are drawn by `processChildren`, as every element's are.
-  renderEnteringItem
-    :: forall a
-     . Element
-    -> String
-    -> ElementType
-    -> String
-    -> Tree
-    -> Maybe GUPSpec
-    -> Int
-    -> a
-    -> Effect { element :: Element, transitions :: Maybe ElementTransitions, children :: InterpResult }
-  renderEnteringItem p foldName wrapper key itemTree gupSpec idx datum = do
-    let spec = itemRoot wrapper itemTree
-    el <- createElementWithNS spec.elemType doc
-    appendTo p el
-    setKey el key
-    setFoldName el foldName
-    bindDatum el datum  -- Bind datum for behaviors that read __data__
-    drawAttrs el spec.attrs
+-- Give an element the behaviours of the tree being drawn, and only those.
+-- An element is drawn many times (every rerender), so this replaces what
+-- the last tree gave it: handlers are swapped, not stacked, and a
+-- behaviour the new tree does not ask for is taken away. Called for new
+-- elements and for kept ones alike; see the FFI for how.
+applyBehaviors :: Element -> Array ThunkedBehavior -> Effect Unit
+applyBehaviors el behaviors = do
+  beginBehaviors el
+  traverse_ (applyBehavior el) behaviors
+  endBehaviors el
 
-    transitions <- case gupSpec >>= _.enter of
-      Just phaseSpec -> do
-        ts <- createEnterTransitions el spec.attrs phaseSpec idx
-        -- An attribute the enter phase names and the template does
-        -- not is the enter phase's alone: it holds while the enter's
-        -- transitions run and is gone when they end. With nothing to
-        -- run (no transition, or none that moves) it is never set.
-        let templateNames = map attrName spec.attrs
-        let enterOnly = Array.filter (\attr -> not (Array.elem (attrName attr) templateNames)) phaseSpec.attrs
-        let lasting = Array.filter (\attr -> Array.elem (attrName attr) templateNames) phaseSpec.attrs
-        let held = if Array.null ts then [] else enterOnly
-        applyAttrs el (lasting <> held)  -- Apply enter phase (starting state)
-        -- A starting value that no transition moves on from (a
-        -- colour, or any value when the phase has no transition) is
-        -- put back to the template's value, or the element would stay
-        -- at its starting state for good.
-        let started = map attrName lasting
-        setWhatDoesNotMove el ts (Array.filter (\attr -> Array.elem (attrName attr) started) spec.attrs)
-        noteAttributes el (map attrName held)
-        holdUntilEnterEnds el (map attrName held)
-        pure $ Just { element: el, attrs: ts }
-      Nothing -> pure Nothing
+applyBehavior :: Element -> ThunkedBehavior -> Effect Unit
+applyBehavior el = case _ of
+  ThunkedMouseEnter handler -> attachMouseEnterThunked el handler
+  ThunkedMouseLeave handler -> attachMouseLeaveThunked el handler
+  ThunkedClick handler -> attachClickThunked el handler
+  ThunkedClickWithModifier plainHandler modifierHandler ->
+    attachClickWithModifierPurs el plainHandler modifierHandler
+  -- Drag, zoom and brush configure the element; they are attached the
+  -- first time an element is given them and left alone after that.
+  ThunkedDrag SimpleDrag -> attachOnce el "drag" (attachSimpleDrag el)
+  ThunkedDrag (SimulationDrag simId) -> attachOnce el "drag" (attachSimulationDragById el simId)
+  ThunkedDrag (SimulationDragNested simId) -> attachOnce el "drag" (attachSimulationDragNestedById el simId)
+  ThunkedZoom (ZoomConfig cfg) ->
+    let ScaleExtent minScale maxScale = cfg.scaleExtent
+    in attachOnce el "zoom" (attachZoom el minScale maxScale cfg.targetSelector)
+  ThunkedCoordinatedHighlight config ->
+    let
+      -- Wrap classify to convert HighlightClass to Int for FFI
+      classifyAsInt :: String -> Int
+      classifyAsInt hoveredId = highlightClassToInt (config.classify hoveredId)
 
-    applyBehaviors el spec.behaviors
-    children <- processChildren el spec.children
-    pure { element: el, transitions, children }
+      -- Convert TooltipTrigger to Int for FFI
+      triggerAsInt = tooltipTriggerToInt config.tooltipTrigger
+    in attachCoordinatedHighlightThunked el config.identify classifyAsInt (toNullable config.group) (toNullable config.tooltipContent) triggerAsInt (toNullable config.tooltipBorderColor)
+  ThunkedCoordinatedInteraction config ->
+    let
+      -- Separate respond functions for each trigger type
+      -- JS calls these with raw data, PureScript constructs the ADT
+      respondToHover :: String -> Int
+      respondToHover hoveredId = interactionStateToInt (config.respond (HoverTrigger hoveredId))
 
-  -- ==========================================================================
-  -- Attribute Application (Thunked)
-  -- ==========================================================================
+      respondToBrush :: BoundingBox -> Int
+      respondToBrush box = interactionStateToInt (config.respond (BrushTrigger box))
 
-  -- Give an element the attributes of the tree being drawn, and only those:
-  -- what an earlier tree set and this one does not name is taken away. Only
-  -- attributes HATS set are ever removed; what other code put on the element
-  -- (a highlight class, a zoom transform) is left alone unless the tree
-  -- itself names it.
-  drawAttrs :: Element -> Array Attr -> Effect Unit
-  drawAttrs el attrs = do
-    applyAttrs el attrs
-    keepOnlyAttributes el (map attrName attrs)
-
-  applyAttrs :: Element -> Array Attr -> Effect Unit
-  applyAttrs el attrs = do
-    _ <- traverse (applyAttr el) attrs
-    pure unit
-
-  applyAttr :: Element -> Attr -> Effect Unit
-  applyAttr el attr = setAttribute el (attrName attr) (attrValue attr)
-
-  -- Set the attributes that none of these transitions moves to their
-  -- value, at once. A transition is made only between two numbers, so an
-  -- attribute whose value is not one (a colour, a keyword), whose starting
-  -- value is not one (an attribute the element does not yet have), or any
-  -- attribute of a phase with no transition, would otherwise never be set.
-  -- Set at once rather than when the transition ends: D3 likewise sets a
-  -- value it cannot interpolate as soon as the transition starts.
-  setWhatDoesNotMove :: Element -> Array AttrTransition -> Array Attr -> Effect Unit
-  setWhatDoesNotMove el transitions attrs =
-    traverse_ (\attr -> unless (Array.elem (attrName attr) moving) (applyAttr el attr)) attrs
-    where
-    moving = map _.attrName transitions
-
-  -- ==========================================================================
-  -- Behavior Application (Thunked)
-  -- ==========================================================================
-
-  -- Give an element the behaviours of the tree being drawn, and only those.
-  -- An element is drawn many times (every rerender), so this replaces what
-  -- the last tree gave it: handlers are swapped, not stacked, and a
-  -- behaviour the new tree does not ask for is taken away. Called for new
-  -- elements and for kept ones alike; see the FFI for how.
-  applyBehaviors :: Element -> Array ThunkedBehavior -> Effect Unit
-  applyBehaviors el behaviors = do
-    beginBehaviors el
-    traverse_ (applyBehavior el) behaviors
-    endBehaviors el
-
-  applyBehavior :: Element -> ThunkedBehavior -> Effect Unit
-  applyBehavior el = case _ of
-    ThunkedMouseEnter handler -> attachMouseEnterThunked el handler
-    ThunkedMouseLeave handler -> attachMouseLeaveThunked el handler
-    ThunkedClick handler -> attachClickThunked el handler
-    ThunkedClickWithModifier plainHandler modifierHandler ->
-      attachClickWithModifierPurs el plainHandler modifierHandler
-    -- Drag, zoom and brush configure the element; they are attached the
-    -- first time an element is given them and left alone after that.
-    ThunkedDrag SimpleDrag -> attachOnce el "drag" (attachSimpleDrag el)
-    ThunkedDrag (SimulationDrag simId) -> attachOnce el "drag" (attachSimulationDragById el simId)
-    ThunkedDrag (SimulationDragNested simId) -> attachOnce el "drag" (attachSimulationDragNestedById el simId)
-    ThunkedZoom (ZoomConfig cfg) ->
-      let ScaleExtent minScale maxScale = cfg.scaleExtent
-      in attachOnce el "zoom" (attachZoom el minScale maxScale cfg.targetSelector)
-    ThunkedCoordinatedHighlight config ->
-      let
-        -- Wrap classify to convert HighlightClass to Int for FFI
-        classifyAsInt :: String -> Int
-        classifyAsInt hoveredId = highlightClassToInt (config.classify hoveredId)
-
-        -- Convert TooltipTrigger to Int for FFI
-        triggerAsInt = tooltipTriggerToInt config.tooltipTrigger
-      in attachCoordinatedHighlightThunked el config.identify classifyAsInt (toNullable config.group) (toNullable config.tooltipContent) triggerAsInt (toNullable config.tooltipBorderColor)
-    ThunkedCoordinatedInteraction config ->
-      let
-        -- Separate respond functions for each trigger type
-        -- JS calls these with raw data, PureScript constructs the ADT
-        respondToHover :: String -> Int
-        respondToHover hoveredId = interactionStateToInt (config.respond (HoverTrigger hoveredId))
-
-        respondToBrush :: BoundingBox -> Int
-        respondToBrush box = interactionStateToInt (config.respond (BrushTrigger box))
-
-        respondToClear :: Unit -> Int
-        respondToClear _ = interactionStateToInt (config.respond ClearTrigger)
-      in attachCoordinatedInteractionThunked el config.identify respondToHover respondToBrush respondToClear config.position (toNullable config.group)
-    ThunkedBrush config ->
-      attachOnce el "brush" (void $ attachCoordinatedBrushThunked el config.extent (toNullable config.group))
-    ThunkedPointerDown handler -> attachPointerDownThunked el handler
-    ThunkedInput handler -> attachInputThunked el handler
-
-  -- ==========================================================================
-  -- Transition Creation
-  -- ==========================================================================
-
-  createEnterTransitions
-    :: Element
-    -> Array Attr    -- template attrs (to)
-    -> PhaseSpec     -- enter phase (from)
-    -> Int
-    -> Effect (Array AttrTransition)
-  createEnterTransitions el templateAttrs phaseSpec idx = do
-    case phaseSpec.transition of
-      Nothing -> pure []
-      Just cfg -> do
-        let duration = unwrap cfg.duration
-        let baseDelay = fromMaybe 0.0 (unwrap <$> cfg.delay)
-        let staggerDelay = fromMaybe 0.0 cfg.staggerDelay
-        let delay = baseDelay + (staggerDelay * toNumber idx)
-        let easing = toTickEasing cfg.easing
-        Array.catMaybes <$> traverse (mkEnterTransition duration delay easing templateAttrs) phaseSpec.attrs
-
-  mkEnterTransition
-    :: Number -> Number -> _ -> Array Attr -> Attr -> Effect (Maybe AttrTransition)
-  mkEnterTransition duration delay easing templateAttrs attr =
-    pure do
-      toText <- findAttrText (attrName attr) templateAttrs
-      transitionBetween (attrName attr) (attrValue attr) toText duration delay easing
-
-  createUpdateTransitions
-    :: Element
-    -> Array Attr    -- template attrs (to)
-    -> PhaseSpec
-    -> Int
-    -> Effect (Array AttrTransition)
-  createUpdateTransitions el templateAttrs phaseSpec idx = do
-    case phaseSpec.transition of
-      Nothing -> pure []
-      Just cfg -> do
-        let duration = unwrap cfg.duration
-        let baseDelay = fromMaybe 0.0 (unwrap <$> cfg.delay)
-        let staggerDelay = fromMaybe 0.0 cfg.staggerDelay
-        let delay = baseDelay + (staggerDelay * toNumber idx)
-        let easing = toTickEasing cfg.easing
-        Array.catMaybes <$> traverse (mkUpdateTransition el duration delay easing) templateAttrs
-
-  -- An update moves only what changes.
-  mkUpdateTransition
-    :: Element -> Number -> Number -> _ -> Attr -> Effect (Maybe AttrTransition)
-  mkUpdateTransition el duration delay easing attr = do
-    fromText <- getAttribute el (attrName attr)
-    pure do
-      transition <- transitionBetween (attrName attr) fromText (attrValue attr) duration delay easing
-      guard (transition.from /= transition.to)
-      pure transition
-
-  createExitTransitions
-    :: Element
-    -> PhaseSpec
-    -> Int
-    -> Effect (Array AttrTransition)
-  createExitTransitions el phaseSpec idx = do
-    case phaseSpec.transition of
-      Nothing -> pure []
-      Just cfg -> do
-        let duration = unwrap cfg.duration
-        let baseDelay = fromMaybe 0.0 (unwrap <$> cfg.delay)
-        let staggerDelay = fromMaybe 0.0 cfg.staggerDelay
-        let delay = baseDelay + (staggerDelay * toNumber idx)
-        let easing = toTickEasing cfg.easing
-        Array.catMaybes <$> traverse (mkExitTransition el duration delay easing) phaseSpec.attrs
-
-  mkExitTransition
-    :: Element -> Number -> Number -> _ -> Attr -> Effect (Maybe AttrTransition)
-  mkExitTransition el duration delay easing attr = do
-    fromText <- getAttribute el (attrName attr)
-    pure (transitionBetween (attrName attr) fromText (attrValue attr) duration delay easing)
-
-  -- ==========================================================================
-  -- Helpers
-  -- ==========================================================================
-
-  -- A transition of one attribute from one value to another, when the two
-  -- are numbers in a common unit (see Hylograph.HATS.Measure); Nothing
-  -- when they are not, and the attribute is to be set instead.
-  -- `textContent` is text, never a quantity: a label that reads as a number
-  -- is set at once, never counted through fractions.
-  transitionBetween
-    :: String -> String -> String -> Number -> Number -> _ -> Maybe AttrTransition
-  transitionBetween "textContent" _ _ _ _ _ = Nothing
-  transitionBetween name fromText toText duration delay easing =
-    spanBetween fromText toText <#> \span ->
-      { attrName: name, from: span.from, to: span.to, unit: span.unit, elapsed: 0.0, duration, delay, easing }
-
-  findAttrText :: String -> Array Attr -> Maybe String
-  findAttrText name attrs =
-    attrValue <$> Array.find (\attr -> attrName attr == name) attrs
-
--- ============================================================================
--- Enumeration
--- ============================================================================
-
-runEnumeration :: forall a. Enumeration a -> Array a
-runEnumeration = case _ of
-  FromArray arr -> arr
-  FromTree spec ->
-    case spec.order of
-      DepthFirst -> enumerateDFS spec.root spec.children spec.includeInternal
-      BreadthFirst -> enumerateBFS spec.root spec.children spec.includeInternal
-
-enumerateDFS :: forall a. a -> (a -> Array a) -> Boolean -> Array a
-enumerateDFS root getChildren includeInternal = go root
-  where
-  go node =
-    let children = getChildren node
-        childResults = Array.concatMap go children
-        isLeaf = Array.null children
-    in if isLeaf || includeInternal
-       then [node] <> childResults
-       else childResults
-
-enumerateBFS :: forall a. a -> (a -> Array a) -> Boolean -> Array a
-enumerateBFS root getChildren includeInternal = go [root]
-  where
-  go queue = case Array.uncons queue of
-    Nothing -> []
-    Just { head: node, tail: rest } ->
-      let children = getChildren node
-          isLeaf = Array.null children
-          include = isLeaf || includeInternal
-          thisNode = if include then [node] else []
-      in thisNode <> go (rest <> children)
+      respondToClear :: Unit -> Int
+      respondToClear _ = interactionStateToInt (config.respond ClearTrigger)
+    in attachCoordinatedInteractionThunked el config.identify respondToHover respondToBrush respondToClear config.position (toNullable config.group)
+  ThunkedBrush config ->
+    attachOnce el "brush" (void $ attachCoordinatedBrushThunked el config.extent (toNullable config.group))
+  ThunkedPointerDown handler -> attachPointerDownThunked el handler
+  ThunkedInput handler -> attachInputThunked el handler
 
 -- ============================================================================
 -- FFI
 -- ============================================================================
 
-appendTo :: Element -> Element -> Effect Unit
-appendTo p child = do
-  _ <- Node.appendChild (Element.toNode child) (Element.toNode p)
-  pure unit
-
--- | Remove an element's children from this position on. `foreachE`, not
--- | `traverse_`: an `Effect` traversal of an array nests a bind per
--- | element, which overflows the stack in the tens of thousands.
-removeChildrenFrom :: Element -> Int -> Effect Unit
-removeChildrenFrom el from = do
-  children <- getChildElements el
-  foreachE (Array.drop from children) removeElement
-
 foreign import selectElement :: String -> Document -> Effect Element
-foreign import setAttribute :: Element -> String -> String -> Effect Unit
-foreign import getAttribute :: Element -> String -> Effect String
-foreign import setKey :: Element -> String -> Effect Unit
-foreign import getKey :: Element -> Effect String
-foreign import setFoldName :: Element -> String -> Effect Unit
-
--- | The child element at a position, without copying the list of children.
-foreign import childElementAt :: Element -> Int -> Effect (Nullable Element)
-foreign import getChildElements :: Element -> Effect (Array Element)
-foreign import getChildElementsForFold :: Element -> String -> Effect (Array Element)
 foreign import isSvgElement :: Element -> Effect Boolean
-foreign import warnSharedFoldName :: String -> Effect Unit
-foreign import removeElement :: Element -> Effect Unit
 
--- | Is this element one a static `Elem` of this kind (namespace URI, local
--- | name) can be drawn onto? A join's item is not, whatever its kind.
-foreign import isStaticElementOfKind :: Element -> String -> String -> Effect Boolean
+-- | Take away a container's child elements (what was there before the
+-- | first draw into it).
+foreign import removeChildElements :: Element -> Effect Unit
 
--- | Is this element of this kind (namespace URI, local name)?
-foreign import isElementOfKind :: Element -> String -> String -> Effect Boolean
+-- | Take an element out of the document, with everything in it; its
+-- | coordinated behaviours leave their registries.
+foreign import discardElement :: Element -> Effect Unit
 
--- | Put the second element where the first is. The first is dropped with its
--- | children, and its coordinated behaviours are unregistered.
-foreign import replaceElement :: Element -> Element -> Effect Unit
+-- | Put these children of an element in this order, moving only those that
+-- | are out of place and putting in those that are not yet there.
+foreign import orderChildren :: Element -> Array Element -> Effect Unit
 
--- | Record the attributes the tree being drawn names, removing those an
--- | earlier draw recorded that are not among them.
-foreign import keepOnlyAttributes :: Element -> Array String -> Effect Unit
+-- | Mark a new element as an item of a join: the join's name and the item's
+-- | key, as attributes (for a stylesheet or a reader of the document; the
+-- | interpreter never reads them), and the datum, for the simulation code
+-- | that still looks for it on the element.
+foreign import labelItem :: Element -> String -> String -> Datum -> Effect Unit
+foreign import bindDatum :: Element -> Datum -> Effect Unit
 
--- | Add to the record of attributes HATS has set, removing nothing. A name
--- | noted here is no longer an entering element's to take away at the end of
--- | its enter (an exit phase that names it keeps it).
-foreign import noteAttributes :: Element -> Array String -> Effect Unit
-
--- | Mark attributes of an entering element as its enter phase's alone:
--- | `tickTransitions` removes them when the element's enter transitions
--- | end, unless a later draw has named them (any draw of the element
--- | through `keepOnlyAttributes` takes over the decision, and
--- | `noteAttributes` takes the names it notes).
-foreign import holdUntilEnterEnds :: Element -> Array String -> Effect Unit
-
-elementNamespace :: ElementType -> String
-elementNamespace elementType = case elementContext elementType of
-  SVGContext -> "http://www.w3.org/2000/svg"
-  HTMLContext -> "http://www.w3.org/1999/xhtml"
-
--- | The sibling a fold's elements are kept in front of (or the end of the parent).
-foreign import data Anchor :: Type
-foreign import foldAnchor :: Element -> Array Element -> Int -> Effect Anchor
-foreign import placeInDataOrder :: Element -> Array Element -> Anchor -> Effect Unit
-foreign import bindDatum :: forall a. Element -> a -> Effect Unit
+-- | Say something on the console, once however often it is said.
+foreign import warnOnce :: String -> Effect Unit
 
 -- Thunked behavior FFI - handlers are invoked without datum
 foreign import attachMouseEnterThunked :: Element -> (Unit -> Effect Unit) -> Effect Unit

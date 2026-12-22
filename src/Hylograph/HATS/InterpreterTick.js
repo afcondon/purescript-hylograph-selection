@@ -11,181 +11,88 @@ import {
   attachZoomNative_
 } from "../Hylograph.Interaction.Zoom/foreign.js";
 
-// DOM helpers
+import { forgetStageOf } from "../Hylograph.HATS.Stage/foreign.js";
+
+// DOM helpers. Each of these does what it is told; none reads back what an
+// earlier draw left (see ../Hylograph.HATS.Stage/foreign.js for where that
+// is kept).
 export const selectElement = selector => doc => () => {
   return doc.querySelector(selector);
 };
 
-// Set attribute on element (handles SVG namespaced attrs and textContent).
-// A value the element already has is not written again, so drawing an
-// unchanged tree makes no DOM mutation.
-export const setAttribute = el => name => value => () => {
-  if (name === 'textContent') {
-    if (el.textContent !== value) el.textContent = value;
-  } else if (name.startsWith('xlink:')) {
-    if (el.getAttributeNS('http://www.w3.org/1999/xlink', name.slice(6)) !== value) el.setAttributeNS('http://www.w3.org/1999/xlink', name, value);
-  } else if (name.startsWith('xml:')) {
-    if (el.getAttributeNS('http://www.w3.org/XML/1998/namespace', name.slice(4)) !== value) el.setAttributeNS('http://www.w3.org/XML/1998/namespace', name, value);
-  } else {
-    if (el.getAttribute(name) !== value) el.setAttribute(name, value);
-    // A form control's `value` attribute is only where it STARTS: once the
-    // user has touched it the attribute no longer moves it. The tree says
-    // where the control should be, so set the live value as well.
-    if (name === 'value' && 'value' in el && el.value !== value) el.value = value;
-  }
-};
+export const isSvgElement = el => () => el.namespaceURI === 'http://www.w3.org/2000/svg';
 
-// Get attribute from element
-export const getAttribute = el => name => () => {
-  if (name === 'textContent') {
-    return el.textContent || '';
-  }
-  return el.getAttribute(name) || '';
-};
-
-// Bind datum to element (D3-style __data__ property)
-export const bindDatum = el => datum => () => {
-  el.__data__ = datum;
-};
-
-// Set key on element for GUP diffing
-export const setKey = el => key => () => {
-  el.setAttribute('data-hats-key', key);
-};
-
-// Set fold name on element for scoping sibling Folds
-export const setFoldName = el => foldName => () => {
-  el.setAttribute('data-hats-fold', foldName);
-};
-
-export const childElementAt = parent => index => () => parent.children[index] || null;
-
-// Get key from element
-export const getKey = el => () => {
-  return el.getAttribute('data-hats-key') || '';
-};
-
-// Clear all children from a container (no-op if selector doesn't match)
+// Clear all children from a container (no-op if selector doesn't match).
+// The scene drawn into it is forgotten with them.
 export const clearContainer_ = selector => () => {
   const container = document.querySelector(selector);
   if (container) {
     while (container.firstChild) {
       container.removeChild(container.firstChild);
     }
+    forgetStageOf(container);
   }
 };
 
-// Get direct child elements (for GUP diffing)
-export const getChildElements = parent => () => {
-  return Array.from(parent.children);
+// What a container held before the first draw into it.
+export const removeChildElements = container => () => {
+  for (const child of Array.from(container.children)) container.removeChild(child);
 };
 
-// A fold's items among a parent's children: those carrying the fold's name.
-export const getChildElementsForFold = parent => foldName => () => {
-  const found = [];
-  for (const el of parent.children) if (el.getAttribute('data-hats-fold') === foldName) found.push(el);
-  return found;
-};
-
-export const isSvgElement = el => () => el.namespaceURI === 'http://www.w3.org/2000/svg';
-
-export const isElementOfKind = el => namespace => localName => () =>
-  el.namespaceURI === namespace && el.localName === localName;
-
-// Two folds of one name under one parent: said once for each name.
-const sharedFoldNamesReported = new Set();
-export const warnSharedFoldName = name => () => {
-  if (sharedFoldNamesReported.has(name)) return;
-  sharedFoldNamesReported.add(name);
-  console.warn(`HATS: two folds named "${name}" under one parent. A fold finds its items by its name, so they will take each other's elements; give each its own name.`);
-};
-
-// The node a fold's elements must stay in front of: whatever follows the fold's
-// last existing element or, for a fold that has no elements yet, the child
-// currently at the fold's position. null means the end of the parent.
-export const foldAnchor = parent => existing => domIdx => () => {
-  if (existing.length > 0) return existing[existing.length - 1].nextSibling;
-  return parent.children[domIdx] || null;
-};
-
-// Put `elements` (given in data order) into that order in the document, in
-// front of `anchor`. Walks backwards and moves an element only when it is not
-// already in front of its successor, so an unchanged order costs no DOM writes
-// and exiting elements keep their place until they are removed.
-export const placeInDataOrder = parent => elements => anchor => () => {
-  let next = anchor;
-  for (let i = elements.length - 1; i >= 0; i--) {
-    const el = elements[i];
-    if (el === next || el.parentNode !== parent) continue;
-    if (next && next.parentNode === parent) {
-      // 4 = DOCUMENT_POSITION_FOLLOWING: `next` comes after `el`
-      if (!(el.compareDocumentPosition(next) & 4)) parent.insertBefore(el, next);
-    }
-    next = el;
-  }
-};
-
-// Remove element from DOM
-export const removeElement = el => () => {
-  if (el.parentNode) {
-    el.parentNode.removeChild(el);
-  }
-};
-
-// A static Elem may be drawn onto an element only of its own kind, and never
-// onto one of a join's items (which carry the join's name).
-export const isStaticElementOfKind = el => namespace => localName => () =>
-  el.namespaceURI === namespace &&
-  el.localName === localName &&
-  !el.hasAttribute('data-hats-fold');
-
-// Put `replacement` where `el` is. `el` goes with its children; its
-// coordinated behaviours leave their registries, as a redraw without them would.
-export const replaceElement = el => replacement => () => {
+// Take an element out of the document with everything in it. Its
+// coordinated behaviours, and those of the elements inside it, leave their
+// registries, as a redraw without them would have them do.
+export const discardElement = el => () => {
   const forget = (element) => {
     beginBehaviors(element)();
     endBehaviors(element)();
     for (const child of element.children) forget(child);
   };
   forget(el);
-  if (el.parentNode) el.parentNode.replaceChild(replacement, el);
+  if (el.parentNode) el.parentNode.removeChild(el);
 };
 
-// The attributes HATS has set on an element, by the names the tree used, so a
-// later draw can take away the ones it no longer names. Attributes that other
-// code set are never in the record, so never removed.
-function removeDrawnAttribute(el, name) {
-  if (name === 'textContent') {
-    for (const node of Array.from(el.childNodes)) if (node.nodeType === 3) el.removeChild(node);
-  } else if (name.startsWith('xlink:')) {
-    el.removeAttributeNS('http://www.w3.org/1999/xlink', name.slice(6));
-  } else if (name.startsWith('xml:')) {
-    el.removeAttributeNS('http://www.w3.org/XML/1998/namespace', name.slice(4));
-  } else {
-    el.removeAttribute(name);
+// Put `elements`, children of `parent`, in this order. Walks backwards,
+// puts in an element that is not there yet, and moves one only when it is
+// not already in front of its successor: an unchanged order costs no DOM
+// writes, and anything else in the parent stays where it is.
+export const orderChildren = parent => elements => () => {
+  let next = null;
+  for (let i = elements.length - 1; i >= 0; i--) {
+    const el = elements[i];
+    if (el.parentNode !== parent) {
+      parent.insertBefore(el, next);
+    } else if (next && el.nextSibling !== next && !(el.compareDocumentPosition(next) & 4)) {
+      // 4 = DOCUMENT_POSITION_FOLLOWING: `next` comes after `el`
+      parent.insertBefore(el, next);
+    }
+    next = el;
   }
-}
-
-export const keepOnlyAttributes = el => names => () => {
-  // This draw decides what the element has; an enter phase still running
-  // no longer has anything of its own to take away.
-  delete el.__hatsEnterOnly;
-  const previous = el.__hatsAttributes;
-  const current = new Set(names);
-  if (previous) for (const name of previous) if (!current.has(name)) removeDrawnAttribute(el, name);
-  el.__hatsAttributes = current;
 };
 
-export const noteAttributes = el => names => () => {
-  const record = el.__hatsAttributes || (el.__hatsAttributes = new Set());
-  for (const name of names) record.add(name);
-  if (el.__hatsEnterOnly) for (const name of names) el.__hatsEnterOnly.delete(name);
+// A new element is an item of a join. The attributes are labels for a
+// stylesheet or a reader of the document; nothing here reads them.
+export const labelItem = el => join => key => datum => () => {
+  el.setAttribute('data-hats-key', key);
+  el.setAttribute('data-hats-fold', join);
+  el.__data__ = datum;
 };
 
-// Attributes only the enter phase names, removed when the enter ends (see
-// endEnterPhase in Hylograph.HATS.Transitions). Called after noteAttributes.
-export const holdUntilEnterEnds = el => names => () => {
-  if (names.length) el.__hatsEnterOnly = new Set(names);
+// Bind datum to element (D3-style __data__ property), for the simulation
+// code that still reads it there.
+export const bindDatum = el => datum => () => {
+  el.__data__ = datum;
+};
+
+export const newBag = () => [];
+export const putInBag = bag => item => () => { bag.push(item); };
+export const readBag = bag => () => bag;
+
+const warned = new Set();
+export const warnOnce = message => () => {
+  if (warned.has(message)) return;
+  warned.add(message);
+  console.warn('HATS: ' + message);
 };
 
 // =============================================================================

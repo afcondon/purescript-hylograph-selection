@@ -585,4 +585,72 @@ window.scenarios = {
     } finally { console.warn = warn; }
     return warnings;
   },
+
+  // ---- Hylograph 2.0, phase 3: the scene -----------------------------------
+
+  // An update transition interrupted half-way by another draw. The new
+  // transition starts from where the old one had got to, as the
+  // interpreter knows it: the attribute in the document is overwritten
+  // first, to show that it is not read.
+  interruptedUpdate() {
+    fresh();
+    const gup = { enter: noPhase, update: phase([], 100), exit: noPhase };
+    const circle = () => document.querySelector('circle');
+    render(dots(['a'], [HATS.staticNum('r')(2)], gup));
+    const first = render(dots(['a'], [HATS.staticNum('r')(4)], gup));
+    tickOnce(first, 50);
+    const halfWay = circle().getAttribute('r');
+    circle().setAttribute('r', '999');
+    const second = render(dots(['a'], [HATS.staticNum('r')(10)], gup));
+    tickOnce(second, 50);
+    const afterInterrupt = circle().getAttribute('r');
+    // The first transition is still being ticked by whoever held it.
+    tickToTheEnd(first);
+    const oldOneTicked = circle().getAttribute('r');
+    tickToTheEnd(second);
+    return { halfWay, afterInterrupt, oldOneTicked, atTheEnd: circle().getAttribute('r') };
+  },
+
+  // An item is leaving; its key comes back before the exit ends; the exit
+  // is then ticked to its end by whoever held it. The item stays.
+  keyReturnsDuringExit() {
+    fresh();
+    const gup = { enter: noPhase, update: noPhase, exit: phase([HATS.staticNum('r')(0)], 100) };
+    render(dots(['a'], [HATS.staticNum('r')(4)], gup));
+    const element = document.querySelector('circle');
+    const leaving = render(dots([], [HATS.staticNum('r')(4)], gup));
+    tickOnce(leaving, 50);
+    const whileLeaving = element.getAttribute('r');
+    render(dots(['a'], [HATS.staticNum('r')(4)], gup));
+    tickToTheEnd(leaving);
+    return { whileLeaving, sameElement: element === document.querySelector('circle'), stillThere: element.isConnected, r: element.getAttribute('r') };
+  },
+
+  // An exit that ends is forgotten: later draws do nothing about it.
+  exitEndsAndIsForgotten() {
+    fresh();
+    const gup = { enter: noPhase, update: noPhase, exit: phase([HATS.staticNum('r')(0)], 100) };
+    render(dots(['a', 'b'], [HATS.staticNum('r')(4)], gup));
+    tickToTheEnd(render(dots(['b'], [HATS.staticNum('r')(4)], gup)));
+    const again = render(dots(['b'], [HATS.staticNum('r')(4)], gup));
+    return { drawn: Array.from(document.querySelectorAll('circle')).map((el) => el.getAttribute('data-hats-key')), moving: again.transitions instanceof Maybe.Just };
+  },
+
+  // A container that already holds elements when it is first drawn into.
+  firstDrawIntoAFullContainer() {
+    document.body.innerHTML = '<div id="root"><p id="was-here"></p>text</div>';
+    render(div('outer'));
+    return Array.from(document.getElementById('root').childNodes).map((node) => node.nodeType === 3 ? node.textContent : node.id);
+  },
+
+  // clearContainer, then the same tree: drawn afresh, not patched onto
+  // elements that are no longer there.
+  clearedThenDrawn() {
+    fresh();
+    const tree = () => div('outer', [HATS.forEach('items')(['a', 'b'])((k) => k)((k) => div(`item-${k}`))]);
+    render(tree());
+    Tick.clearContainer('#root')();
+    render(tree());
+    return drawn().map((d) => d[2].map((child) => child[1].find((a) => a.startsWith('id='))));
+  },
 };

@@ -138,6 +138,14 @@ try {
   const mark = (tag) => [['svg', [], [[tag, ['data-hats-fold=marks', 'data-hats-key=a', 'x=1.0'], '']]]];
   expect('a kept item whose template now gives a rect where it gave a circle', await run('itemKindChanges'), [mark('rect'), mark('rect')]);
   expect('two folds of one name under one parent, drawn twice, then apart: warnings', await run('sharedFoldNameWarnings'), [true]);
+  // Hylograph 2.0, phase 3: what was drawn is kept by the interpreter, not read from the document.
+  expect('an update interrupted half-way: the new one starts from there, whatever the document says', await run('interruptedUpdate'),
+    { halfWay: '3.0', afterInterrupt: '6.5', oldOneTicked: '6.5', atTheEnd: '10.0' });
+  expect('a key that returns during its exit, the exit then ticked to its end', await run('keyReturnsDuringExit'),
+    { whileLeaving: '2.0', sameElement: true, stillThere: true, r: '4.0' });
+  expect('an exit that has ended is forgotten', await run('exitEndsAndIsForgotten'), { drawn: ['b'], moving: false });
+  expect('the first draw into a container that held an element and a text', await run('firstDrawIntoAFullContainer'), ['text', 'outer']);
+  expect('clearContainer, then the same tree', await run('clearedThenDrawn'), [['id=item-a', 'id=item-b']]);
   if (errors.length) { console.log(`FAIL the page threw: ${errors.join(' | ')}`); failed++; }
 } finally {
   await browser.close();

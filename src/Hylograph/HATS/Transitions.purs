@@ -37,23 +37,19 @@ module Hylograph.HATS.Transitions
 
 import Prelude
 
-import Data.Array (filter, null)
+import Data.Array (filter, filterA, null)
 import Data.Foldable (all)
 import Data.Maybe (Maybe(..), fromMaybe)
 import Data.Newtype (unwrap)
 import Data.Time.Duration (Milliseconds(..))
-import Data.Traversable (traverse)
+import Data.Traversable (traverse, traverse_)
+import Hylograph.HATS.Stage as Stage
 import Effect (Effect)
 import Hylograph.Transition.Types (Easing(..)) as HATS
 import Hylograph.Transition.Tick (Progress, lerp)
 import Hylograph.Transition.Tick as Tick
 import Web.DOM.Element (Element)
 
--- Foreign imports for DOM operations
-foreign import setAttribute :: Element -> String -> String -> Effect Unit
-foreign import removeElement :: Element -> Effect Unit
--- | Remove the attributes only an element's enter phase named.
-foreign import endEnterPhase :: Element -> Effect Unit
 
 -- =============================================================================
 -- Types
@@ -69,11 +65,14 @@ type AttrTransition =
   , duration :: Number     -- Total duration in ms
   , delay :: Number        -- Delay before starting in ms
   , easing :: Tick.Easing  -- Easing function
+  , number :: Int          -- Which move of this attribute this is; a later
+                           -- draw or move of the attribute supersedes it
   }
 
 -- | All transitions for one element
 type ElementTransitions =
   { element :: Element
+  , phase :: Int           -- Which enter or exit of the element this is
   , attrs :: Array AttrTransition
   }
 
@@ -104,7 +103,7 @@ tickTransitions deltaMs (HATSTransitions ts) = do
   entering' <- traverse (tickElement deltaMs) ts.entering
   let activeEntering = filter (not <<< elementComplete) entering'
   -- An element whose enter is over loses what only its enter phase named.
-  _ <- traverse (\et -> endEnterPhase et.element) (filter elementComplete entering')
+  traverse_ (\et -> Stage.endEnter et.element) (filter elementComplete entering')
 
   -- Tick and apply updating transitions
   updating' <- traverse (tickElement deltaMs) ts.updating
@@ -116,7 +115,8 @@ tickTransitions deltaMs (HATSTransitions ts) = do
   let activeExiting = filter (not <<< elementComplete) exiting'
 
   -- Remove completed exit elements from DOM
-  _ <- traverse (\et -> removeElement et.element) completedExits
+  -- (unless the element has been kept since: its key came back)
+  traverse_ (\et -> Stage.endExit et.element et.phase) completedExits
 
   -- Check if all done
   if null activeEntering && null activeUpdating && null activeExiting
@@ -142,10 +142,13 @@ isComplete (HATSTransitions ts) =
 tickElement :: Number -> ElementTransitions -> Effect ElementTransitions
 tickElement deltaMs et = do
   -- Tick each attribute
-  let attrs' = map (tickAttr deltaMs) et.attrs
-  -- Apply current values to DOM
-  _ <- traverse (applyAttr et.element) attrs'
-  pure { element: et.element, attrs: attrs' }
+  let ticked = map (tickAttr deltaMs) et.attrs
+  -- Write where each has got to. A move that a later draw (or move) of
+  -- the attribute has superseded writes nothing and is dropped.
+  inCharge <- filterA (applyAttr et.element) ticked
+  -- A move that has arrived is over.
+  traverse_ (\attr -> Stage.endMove et.element attr.attrName attr.number) (filter attrComplete inCharge)
+  pure et { attrs = filter (not <<< attrComplete) inCharge }
 
 -- | Tick a single attribute transition
 tickAttr :: Number -> AttrTransition -> AttrTransition
@@ -153,10 +156,9 @@ tickAttr deltaMs attr =
   attr { elapsed = attr.elapsed + deltaMs }
 
 -- | Apply current interpolated value to DOM
-applyAttr :: Element -> AttrTransition -> Effect Unit
-applyAttr el attr = do
-  let value = currentAttrValue attr
-  setAttribute el attr.attrName (show value <> attr.unit)
+applyAttr :: Element -> AttrTransition -> Effect Boolean
+applyAttr el attr =
+  Stage.tickAttribute el attr.attrName attr.number (show (currentAttrValue attr) <> attr.unit)
 
 -- | Get the current interpolated value for an attribute
 currentAttrValue :: AttrTransition -> Number

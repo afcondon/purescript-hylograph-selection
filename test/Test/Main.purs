@@ -16,6 +16,7 @@ import Test.Expr.UpdatePatternExample as UpdatePatternExample
 import Test.Scale.ScaleSpec as ScaleSpec
 import Test.HATS.MeasureSpec as MeasureSpec
 import Test.HATS.InterpreterGolden as InterpreterGolden
+import Test.HATS.SceneSpec as SceneSpec
 import Test.Scale.LinearGolden as LinearGolden
 import Test.Scale.PowGolden as PowGolden
 import Test.Scale.LogGolden as LogGolden
@@ -39,6 +40,9 @@ main = do
 
   log "\n=== HATS Measure Tests ==="
   MeasureSpec.runTests
+
+  log "\n=== HATS scene: the join, with no browser ==="
+  SceneSpec.runTests
 
   log "\n=== HATS interpreter goldens (English, Mermaid) ==="
   InterpreterGolden.runTests
