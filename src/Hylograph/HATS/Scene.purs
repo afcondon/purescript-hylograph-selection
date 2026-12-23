@@ -181,8 +181,8 @@ toDatum = unsafeCoerce
 -- | Something wrong in a tree that `resolve` drew its way around.
 data Problem
   = SharedJoinName String
-  -- ^ two folds of this name under one parent: the second finds no items
-  -- of its own and is drawn afresh every time
+  -- ^ two folds of this name under one parent: they are matched in order,
+  -- so when one comes or goes the other is matched to its items
   | DuplicateKeys String Int
   -- ^ a fold of this name gave this many items a key another item already
   -- had; only the first item of a key is drawn
@@ -192,7 +192,7 @@ derive instance Eq Problem
 describeProblem :: Problem -> String
 describeProblem = case _ of
   SharedJoinName name ->
-    "two folds named \"" <> name <> "\" under one parent. A fold finds its items by its name, so the second is drawn afresh on every render; give each its own name."
+    "two folds named \"" <> name <> "\" under one parent. They are matched in order, so if one comes or goes the other takes its items; give each its own name."
   DuplicateKeys name count ->
     "the fold \"" <> name <> "\" has " <> show count <> " item(s) whose key another item already has. Only the first item of a key is drawn."
 

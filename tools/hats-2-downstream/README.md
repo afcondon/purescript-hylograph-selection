@@ -75,12 +75,18 @@ package under this repository would join its workspace and break its build.
 
 ## Call sites
 
-`tools/migrate-hats-2.py <directory>` rewrites `forEach`, `fold` and their
-relatives to the 2.0 signatures (`--check` to list without writing). In the
+`tools/migrate-hats-2.py <directory>` rewrites calls of `forEach`,
+`forEachP`, `forEachWithGUP` and `fromTree` to the 2.0 signatures (`--check`
+to list without writing). It does not touch a `fold { ... }` record. In the
 demos it changed 26 files. By hand after it:
 
 - `import Hylograph.Transform (clearContainer)` becomes
-  `import Hylograph.HATS.InterpreterTick (clearContainer)`.
+  `import Hylograph.HATS.InterpreterTick (clearContainer)`. 0.8 already
+  exports it from there, so this edit can be made before moving.
+- A `fold { ... }` record loses its `elementType` field.
+- Code that takes a `Tree` apart: `StaticAttr name value` and
+  `ThunkedAttr name thunk` are now `Attr Provenance name value` (read one
+  with `attrName` and `attrValue`), and `Enumeration` has no `WithContext`.
 - A copy of `Hylograph.Interpreter.MetaHATS` or of the demo's `TreePretty`
   needs the `Fragment` and `MkLazy` cases; take them from this repository.
 - Anything that used the `Behavior datum` type, `Hylograph.Classify`,
@@ -108,6 +114,34 @@ demos it changed 26 files. By hand after it:
 - No element carries `__data__`.
 
 Styles or code that select by nesting depth, or read `__data__`, will notice.
+
+## What changes without a compile error
+
+The build does not tell you about any of these. Open the page and look for
+`HATS:` in the console.
+
+- **Items of one fold need distinct keys.** 0.8 drew every item whatever its
+  key; 2.0 draws the first item of each key and warns. This is the one
+  change that can lose marks. Keys made from a path of names are the usual
+  cause (a module `X.purs` beside a directory `X/` gives two items one path).
+- **Give each fold under one parent its own name.** 0.8 also went by element
+  kind, and `siblings` and `<>` used to separate them with a `g`; neither
+  does now. Two folds of one name are matched in order, so if one comes or
+  goes the other takes its items: the picture is right, but identity, and so
+  any transition, is lost. 2.0 warns.
+- **An attribute written on a drawn element from outside is not put back.**
+  2.0 compares a tree with the tree it drew last, not with the document, so
+  an attribute the tree has not changed is not written again. Code that
+  relied on the next draw to undo its own writes has to undo them itself, or
+  put the attribute in the tree.
+- **A staggered update counts only the items that stay.** 0.8 counted the
+  leaving items too when it worked out each kept item's delay, so an update
+  that staggers while other items leave moves at other times.
+- **A container emptied by hand.** 2.0 remembers what it drew in a
+  container. If the page empties it (`innerHTML = ''`, `replaceChildren()`)
+  the next draw starts afresh, as it does after `clearContainer`. A page
+  that removes only some of what was drawn confuses it: use
+  `clearContainer`.
 
 ## Testing note
 

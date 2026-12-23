@@ -656,6 +656,17 @@ window.scenarios = {
     return drawn().map((d) => d[2].map((child) => child[1].find((a) => a.startsWith('id='))));
   },
 
+  // The page empties the container itself, then the same tree: drawn
+  // afresh, not taken for "no change" and left blank.
+  emptiedByHandThenDrawn() {
+    fresh();
+    const tree = () => div('outer', [HATS.forEach('items')(['a', 'b'])((k) => k)((k) => div(`item-${k}`))]);
+    render(tree());
+    document.getElementById('root').innerHTML = '';
+    render(tree());
+    return drawn().map((d) => d[2].map((child) => child[1].find((a) => a.startsWith('id='))));
+  },
+
   // Hylograph 2.0, `lazy`: a tree is made only when its function or its
   // argument is not the one it was made from before.
   lazySubtree() {

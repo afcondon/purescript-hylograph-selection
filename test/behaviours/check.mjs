@@ -146,6 +146,7 @@ try {
   expect('an exit that has ended is forgotten', await run('exitEndsAndIsForgotten'), { drawn: ['b'], moving: false });
   expect('the first draw into a container that held an element and a text', await run('firstDrawIntoAFullContainer'), ['text', 'outer']);
   expect('clearContainer, then the same tree', await run('clearedThenDrawn'), [['id=item-a', 'id=item-b']]);
+  expect('a container emptied by hand, then the same tree', await run('emptiedByHandThenDrawn'), [['id=item-a', 'id=item-b']]);
   // Hylograph 2.0, `lazy`.
   expect('a lazy subtree: its function is called once while its model is the same value, again when it is not', await run('lazySubtree'),
     { sameModel: { calls: 1, r: '3.0', kept: true }, newModel: { calls: 2, labels: ['a', 'c'], kept: true } });

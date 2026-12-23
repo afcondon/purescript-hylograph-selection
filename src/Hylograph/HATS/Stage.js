@@ -17,6 +17,13 @@ let controls = 0;
 export const readStage = (container) => () => {
   const stage = stages.get(container);
   if (stage === undefined) return null;
+  // A page that empties the container itself (innerHTML = '', replaceChildren)
+  // has thrown the drawing away: forget the scene, so the next draw starts
+  // afresh and is not taken for "no change".
+  if (stage.scenes.length > 0 && container.childNodes && container.childNodes.length === 0) {
+    stages.delete(container);
+    return null;
+  }
   return { scenes: stage.scenes, settled: stage.asOf === happenings && controls === 0 };
 };
 export const happeningsSoFar = () => happenings;
